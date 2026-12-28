@@ -4,7 +4,7 @@ import type { Filters } from './publications.ts';
 import '../builder-start.css';
 
 const views = [
-  ['Explore', 'explore'], ['Favorites', 'star'], ['Installed', 'download'], ['My publications', 'layers'],
+  ['Explore', 'explore'], ['Saved', 'folder'], ['Favorites', 'star'], ['Installed', 'download'], ['My publications', 'layers'],
 ] as const;
 const navigation = views.map(([value, icon]) => ({
   value, name: value, icon: <LibraryIcon name={icon} size={16}/>,

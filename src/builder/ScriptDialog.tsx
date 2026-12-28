@@ -1,23 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { hasAccessSession } from '../eagleFetch.ts';
 import { ActionMenu } from '../ActionMenu.tsx';
-import { WatchActionIcon } from '../dashboard/WatchActionIcon.tsx';
 import { APP_SECTIONS, sectionLabel } from '../dashboard/catalog.ts';
 import { MAX_NAME_LENGTH } from '../workspace.ts';
 import { Icon } from './BuilderToolbar.tsx';
-import { PublishTags, PublishThumbnail, publishThumbnail, type CustomThumbnail } from './PublishFields.tsx';
-import { PublishOverview } from './PublishOverview.tsx';
-import { PublishPreview } from './PublishPreview.tsx';
-import { newPublishDraft, type PublishDraft } from './publishDraft.ts';
-import type { PublishedDraft, PublishRequest } from './library/libraryStore.ts';
 import type { Project } from './scripts.ts';
 import './script-dialog.css';
-import './publish-dialog.css';
 
 const paths = {
   folder: 'M3 5h7l2 2h9v12H3z',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
-  shield: 'M12 3 4 6v5q0 6 8 10 8-4 8-10V6zM9 12l2 2 4-5',
 };
 
 function DialogIcon({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {
@@ -138,7 +129,7 @@ export function ScriptDialog({ file, mode, onCancel, save }: {
           <Icon name="down"/>
         </span>
       </label>}
-      {saving && file.type !== 'Panel' && <p>{file.type === 'Metric' ? 'Available in the current dashboard’s Screener.' : 'Available in My Scripts and Chart indicators on this browser.'}</p>}
+      {saving && <p>Available in Public Library · Saved and {file.type === 'Metric' ? 'Screener' : file.type === 'Panel' ? 'Apps' : 'Chart indicators'}.</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
         {saving && <span className="eb-personal"><DialogIcon name="lock" size={15}/>Only you</span>}
@@ -170,135 +161,6 @@ export function ConfirmScriptDialog({ title, action, children, onCancel, onConfi
         try { await onConfirm(); }
         catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not complete the action.'); setBusy(false); }
       }}>{action}</button>
-    </footer>
-  </ScriptModal>;
-}
-
-const tabs = ['General', 'Overview', 'Preview'] as const;
-type PublishTab = typeof tabs[number];
-
-export function PublishDialog({ file, author, thumbnail, publication, onPublish, onCancel }: {
-  file: Project; author?: string; thumbnail?: string; onCancel: () => void;
-  publication?: PublishedDraft; onPublish?: (request: PublishRequest) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState(() => publication?.draft ?? newPublishDraft(file));
-  const [custom, setCustom] = useState<CustomThumbnail | undefined>(publication?.thumbnail);
-  const [previewUrl, setPreviewUrl] = useState<string>();
-  const image = typeof custom === 'string' ? custom : custom ? previewUrl : thumbnail;
-  // Keep the file in the draft and renew its URL when the terminal is shown again.
-  useLayoutEffect(() => {
-    if (!custom || typeof custom === 'string') return;
-    const url = URL.createObjectURL(custom);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [custom]);
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [tab, select] = useState<PublishTab>('General');
-  const creator = author?.trim() || 'You';
-  const id = useId();
-  const panel = (name: PublishTab) => ({
-    id: id + name, role: 'tabpanel', 'aria-labelledby': id + 'tab-' + name, hidden: tab !== name, inert: busy,
-  });
-  const change = (patch: Partial<PublishDraft>) => {
-    setError('');
-    setDraft(value => ({ ...value, ...patch }));
-  };
-  const missing = !onPublish ? 'Publishing is unavailable in this preview.'
-    : !file.source.trim() ? 'Add code before publishing.'
-    : !draft.name.trim() ? 'Enter a public name in General.'
-    : !draft.description.trim() ? 'Add a description in Overview.' : '';
-  async function submit() {
-    if (busy || missing || !onPublish) return;
-    setBusy(true);
-    setError('');
-    try {
-      const cover = await publishThumbnail(custom, thumbnail);
-      await onPublish({
-        file, thumbnail: cover, expectedVersion: publication?.version, note: note.trim() || undefined,
-        draft: { ...draft, name: draft.name.trim(), description: draft.description.trim(),
-          legend: draft.legend.filter(item => item.name.trim() || item.description.trim()),
-          sections: draft.sections.filter(item => item.title.trim() || item.body.trim()) },
-      });
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not publish. Try again.');
-    } finally { setBusy(false); }
-  }
-
-  return <ScriptModal native label="Publish to Public Library" onCancel={onCancel} busy={busy}>
-    <ProjectHeader title={publication ? 'Update publication · Current v' + publication.version : 'Publish to Public Library'}
-      onCancel={onCancel} busy={busy}/>
-    <div className="eb-publish-meta">
-      <Icon name={file.type} size={14}/>{file.type}
-      <span className="eb-divider"/>
-      <strong title={draft.name}>{draft.name.trim() || file.name}</strong>
-      <span className="eb-divider"/>
-      <span>Author</span><strong title={creator}>{creator}</strong>
-      <span className="eb-pub-access">
-        {draft.protected ? <DialogIcon name="shield" size={14}/> : <Icon name="code" size={15}/>}
-        {draft.protected ? 'Protected source' : 'Open source'}
-      </span>
-    </div>
-    <div className="eb-pub-tabs" role="tablist" aria-label="Publication settings" inert={busy}>
-      {tabs.map((name, index) => <button key={name} type="button" role="tab" id={id + 'tab-' + name}
-        aria-controls={id + name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1}
-        onClick={() => select(name)} onKeyDown={event => {
-          const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
-            event.key === 'ArrowRight' ? (index + 1) % tabs.length :
-            event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : -1;
-          if (next < 0) return;
-          event.preventDefault();
-          select(tabs[next]);
-          document.getElementById(id + 'tab-' + tabs[next])?.focus();
-        }}>{name}</button>)}
-    </div>
-    <div {...panel('General')}>
-      <div className="eb-publish-details">
-        <div className="eb-publish-fields">
-          <label>Public name
-            <input type="text" aria-label="Public name" value={draft.name} required maxLength={MAX_NAME_LENGTH}
-              onChange={event => change({ name: event.target.value })}/>
-          </label>
-          <CategoryField library value={draft.section} change={section => change({ section })}/>
-          <PublishTags tags={draft.tags} setTags={tags => change({ tags })}/>
-        </div>
-        <PublishThumbnail image={image} custom={custom} setCustom={image => { setCustom(image); setError(''); }}/>
-      </div>
-      <div role="radiogroup" aria-label="Source code access" className="eb-source-options">
-        <label>
-          <input type="radio" name="source-access" value="open" checked={!draft.protected} disabled={!!publication}
-            onChange={() => change({ protected: false })} aria-labelledby="eb-open-source" aria-describedby="eb-open-description"/>
-          <Icon name="code" size={19}/>
-          <span><strong id="eb-open-source">Open source</strong>
-            <small id="eb-open-description">Anyone can view and copy the code.</small></span>
-        </label>
-        <label>
-          <input type="radio" name="source-access" value="protected" checked={draft.protected} disabled={!!publication}
-            onChange={() => change({ protected: true })} aria-labelledby="eb-protected-source" aria-describedby="eb-protected-description"/>
-          <DialogIcon name="shield" size={19}/>
-          <span><strong id="eb-protected-source">Protected source</strong>
-            <small id="eb-protected-description">{hasAccessSession() ? 'Only you can run or install this version.' : 'Hidden from readers in the UI. Stored on this device.'}</small></span>
-        </label>
-      </div>
-    </div>
-    <div {...panel('Overview')}>
-      <PublishOverview draft={draft} type={file.type} change={change} note={note}
-        changeNote={publication ? value => { setNote(value); setError(''); } : undefined}/>
-    </div>
-    <div {...panel('Preview')} tabIndex={0}>
-      {tab === 'Preview' && <PublishPreview draft={draft} type={file.type} author={creator} thumbnail={image}/>}
-    </div>
-    <footer style={error ? { height: 'auto', minHeight: 22 } : undefined}>
-      <span id="eb-publish-notice" aria-live="polite">
-        {error ? <span role="alert">{error}</span> : missing || (busy ? 'Publishing…' :
-          (hasAccessSession() ? 'Visible to members' : 'Local only') + ' · Access is fixed on first publish.')}
-      </span>
-      <button type="button" onClick={onCancel} disabled={busy}>Cancel</button>
-      <button type="button" className="eb-primary" aria-describedby="eb-publish-notice" disabled={!!missing || busy}
-        onClick={submit}>
-        <WatchActionIcon kind="share"/>{publication ? 'Publish update' : 'Publish'}
-      </button>
     </footer>
   </ScriptModal>;
 }

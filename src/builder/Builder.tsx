@@ -6,14 +6,14 @@ import { BuilderToolbar, Icon } from './BuilderToolbar.tsx';
 import type { ViewSettings } from './BuilderToolbar.tsx';
 import { BuilderTabs } from './BuilderTabs.tsx';
 import { copyScript, insertTab, rememberClosed, togglePinned, type ClosedTab } from './scriptTabs.ts';
-import { ConfirmScriptDialog, PublishDialog, ScriptDialog, type EditMode } from './ScriptDialog.tsx';
+import { ConfirmScriptDialog, ScriptDialog, type EditMode } from './ScriptDialog.tsx';
 import { SourceEditor, type SourceActions } from './SourceEditor.tsx';
 import { isError, orderedProblems, problemFromMessage, problemLocation, problemSummary, problemText } from './diagnostics.ts';
 import { createEditorAnalyzer } from './editorAnalysisClient.ts';
 import { Preview } from './Preview.tsx';
 import { Splitter } from './Splitter.tsx';
-import { previewThumbnail } from './previewThumbnail.ts';
-import { validCover, type PublishedDraft, type PublishRequest } from './library/libraryStore.ts';
+import { newPublishDraft } from './publishDraft.ts';
+import type { PublishedDraft, PublishRequest } from './library/libraryStore.ts';
 import { SdkReference } from './SdkReference.tsx';
 import { clearFailedSave, initialSession, keepFailedSave, newScript, sessionKey } from './scripts.ts';
 import type { OpenScript, Problem, Project } from './scripts.ts';
@@ -23,7 +23,6 @@ import './builder-modes.css';
 
 type Pane = 'editor' | 'preview';
 type Props = {
-  author?: string;
   projects: Project[]; storageError: boolean;
   onSave: (item: Project, metadata?: boolean) => Promise<void | ReadonlyMap<string, Project>>;
   published?: ReadonlyMap<string, PublishedDraft>;
@@ -33,7 +32,6 @@ type Props = {
 };
 type Dialog =
   | { mode: EditMode; file: Project; original?: Project }
-  | { mode: 'publish'; file: Project; thumbnail?: string; publication?: PublishedDraft }
   | { mode: 'discard'; files: OpenScript[]; dirty: OpenScript[] }
   | { mode: 'delete'; file: Project; saved: boolean; dirty: boolean; count: number };
 const defaultView: ViewSettings = { fontSize: 13, wrap: true, minimap: false };
@@ -44,7 +42,7 @@ function refreshCleanTab(open: OpenScript, current?: Project): OpenScript {
   return { ...open, ...current, baseline: current.source };
 }
 
-export function Builder({ projects, author, storageError, onSave, onDelete, usageCount, published, onPublish, publishBlocked }: Props) {
+export function Builder({ projects, storageError, onSave, onDelete, usageCount, published, onPublish, publishBlocked }: Props) {
   const [generation] = useState(storageGeneration);
   function checkSession() {
     if (generation !== storageGeneration() || isAccountStorageLocked()) {
@@ -83,7 +81,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const [status, setStatus] = useState<RuntimeStatus>({pending: false});
   const [size, setSize] = useState('Fit');
   const [dimensions, setDimensions] = useState('');
-  const previewHost = useRef<HTMLDivElement>(null);
+  const [publishing, setPublishing] = useState(false);
   const [visualTab, setVisualTab] = useState<string>();
   const recent = useRef<string[]>([]);
   const [view, setView] = useState(defaultView);
@@ -98,7 +96,6 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const [runtimeIssue, setRuntimeIssue] = useState<Problem>();
   const problems = useMemo(() => runtimeIssue ? orderedProblems([runtimeIssue, ...diagnostics]) : diagnostics,
     [runtimeIssue, diagnostics]);
-  const problem = problems.find(isError);
   const first = problems[0];
   const [errorTime, setErrorTime] = useState('');
   function locateProblem(issue: Problem) {
@@ -154,19 +151,6 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   const visual = file.type === 'Panel' && active === visualTab;
   const preview = rendered?.id === active ? rendered : undefined;
   const pending = (preview?.source ?? '') !== file.source;
-  useEffect(() => {
-    if (dialog?.mode !== 'publish' || dialog.thumbnail || dialog.file.id !== preview?.id ||
-      !preview.source || dialog.file.source !== preview.source || pending || checking || status.pending || status.error || problem) return;
-    const panel = previewHost.current?.querySelector<HTMLElement>('.eb-sample');
-    if (!panel) return;
-    let active = true;
-    void previewThumbnail(panel).then(thumbnail => {
-      if (active && thumbnail && validCover(thumbnail)) {
-        setDialog(current => current === dialog ? { ...dialog, thumbnail } : current);
-      }
-    });
-    return () => { active = false; };
-  }, [dialog, preview, pending, checking, status.pending, status.error, problem]);
   const previewKey = active + ':' + reset + ':' + revision;
   const currentPreview = useRef<{ key: string; pending: boolean; deferred?: RuntimeStatus }>({ key: previewKey, pending });
   function closeFiles(targets: OpenScript[], remember = true) {
@@ -201,11 +185,27 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
   function update(next: OpenScript) {
     setSession(old => ({ ...old, files: old.files.map(item => item.id === next.id ? next : item) }));
   }
-  function openPublish({ id, type, name, section, source }: Project) {
+  async function publish({ id, type, name, section, source }: Project) {
+    if (publishing || !onPublish) return;
     if (publishBlocked) { setMessage(publishBlocked); return; }
-    // Capture only the current code, never editor state (including the private baseline).
-    // Keep the original version even if another tab publishes while the dialog is open.
-    setDialog({ mode: 'publish', file: { id, type, name, section, source }, publication: published?.get(id) });
+    if (!source.trim()) { setMessage('Add code before publishing.'); return; }
+    const project = { id, type, name, section, source };
+    const previous = published?.get(id);
+    setPublishing(true);
+    setMessage('Publishing…');
+    try {
+      checkSession();
+      const version = await onPublish({
+        file: project, draft: previous?.draft ?? newPublishDraft(project),
+        expectedVersion: previous?.version, thumbnail: previous?.thumbnail,
+      });
+      checkSession();
+      setMessage('Published v' + version + ' · ' + name);
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : 'Could not publish. Try again.');
+    } finally {
+      setPublishing(false);
+    }
   }
   function projectAction(action: ProjectAction | 'pin', item: Project) {
     const tab = files.find(f => f.id === item.id);
@@ -217,7 +217,7 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
         if (tab) setSession(old => ({ ...old, files: togglePinned(old.files, tab) }));
         break;
       case 'copy': void copy(source); break;
-      case 'publish': openPublish(source); break;
+      case 'publish': void publish(source); break;
       case 'rename': case 'move':
         setDialog({ mode: action, file: saved ?? source, original: saved });
         break;
@@ -429,12 +429,11 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
             <div className="eb-spacer" />
             {!visual && <button type="button" className="eb-find" aria-label="Find in code" title="Find in code (Ctrl+F)"
               onClick={() => editor.current?.find()}><Icon name="find"/></button>}
-            <button type="button" className="eb-publish" aria-label="Publish" disabled={!!publishBlocked}
-              title={publishBlocked ?? 'Publish to Public Library'}
-              onClick={() => openPublish(file)}>
+            <button type="button" className="eb-publish" aria-label="Publish" disabled={publishing || !!publishBlocked || !onPublish}
+              title={publishBlocked ?? 'Publish to Public Library'} onClick={() => void publish(file)}>
               <svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6"
                 strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 12V2M5.5 5.5 9 2l3.5 3.5M2 11v4h14v-4"/></svg>
-              <span>Publish</span>
+              <span>{publishing ? 'Publishing…' : 'Publish'}</span>
             </button>
             <button className="eb-copy" aria-label="Copy code" title="Copy code" onClick={() => void copy(file)}><Icon name="copy" size={13} /><span>Copy</span></button>
             {expandButton('editor')}
@@ -512,25 +511,14 @@ export function Builder({ projects, author, storageError, onSave, onDelete, usag
           </header>
           <div className="eb-output">
             {sdk && <SdkReference kind={file.type}/>}
-            <div className="eb-preview-host" ref={previewHost} hidden={sdk}><Preview key={active + ':' + reset} revision={revision} file={file}
+            <div className="eb-preview-host" hidden={sdk}><Preview key={active + ':' + reset} revision={revision} file={file}
               code={pending && status.error ? '' : preview?.source ?? ''} report={report} projects={projects} size={size} setSize={setSize} setDimensions={setDimensions}
               run={() => void run()}/></div>
           </div>
         </section>
       </div>
     </div>
-    {dialog && (dialog.mode === 'publish' ?
-      <PublishDialog file={dialog.file} author={author} thumbnail={dialog.thumbnail}
-        publication={dialog.publication} onCancel={cancel}
-        onPublish={!onPublish ? undefined : async request => {
-          checkSession();
-          const version = await onPublish(request);
-          checkSession();
-          const saved = projects.some(p => p.id === request.file.id && p.source === request.file.source);
-          setDialog(undefined);
-          setMessage('Published v' + version + (saved ? ' to the Public Library.' : ' · Save privately to keep it in My scripts.'));
-        }}/> :
-      dialog.mode === 'discard' ?
+    {dialog && (dialog.mode === 'discard' ?
         <ConfirmScriptDialog title="Unsaved changes" action="Discard changes" onCancel={cancel}
           onConfirm={() => closeFiles(dialog.files)}>
           <p>Discard your edits to {dialog.dirty.map(item => item.name).join(', ')}?</p>

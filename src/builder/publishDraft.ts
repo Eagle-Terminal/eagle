@@ -24,7 +24,7 @@ export type PublishDraft = {
 export function newPublishDraft(file: Project): PublishDraft {
   return {
     name: file.name, section: file.section, tags: [], protected: false,
-    description: '', instructions: '', notes: '', sections: [], legend: [],
+    description: file.type + ' · ' + file.name, instructions: '', notes: '', sections: [], legend: [],
     legendTitle: file.type === 'Metric' ? 'How to read the metric' : 'How to read the chart',
   };
 }

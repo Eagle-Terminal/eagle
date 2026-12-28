@@ -25,7 +25,7 @@ type Props = {
 };
 
 const destinations = { Panel: 'Add to Apps', Indicator: 'Add indicator', Metric: 'Add to Screener' };
-const locations = { Panel: 'Add Apps', Indicator: 'Chart → My indicators', Metric: 'Screener → Saved metrics' };
+const locations = { Panel: 'Add Apps', Indicator: 'Chart → Indicators → Saved indicators', Metric: 'Screener → Saved metrics' };
 const removal = {
   Panel: 'Removing this panel also removes its instances from your dashboards.',
   Indicator: 'Removing this indicator clears it from charts, favorites and templates.',
@@ -83,7 +83,7 @@ export function InstallDialog({ item, installed, install, close }: {
   </ScriptModal>;
 }
 
-function InteractivePreview({ item, projects }: Pick<Props, 'item' | 'projects'>) {
+export function InteractivePreview({ item, projects }: { item: Project; projects: Project[] }) {
   const [size, setSize] = useState('Fit');
   const [revision, reset] = useState(0);
   return <div className="eb-pane eb-right">
