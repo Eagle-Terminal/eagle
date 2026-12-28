@@ -70,8 +70,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   let opened = false;
   let checking: AbortController | undefined;
   let actor: Actor | undefined;
-  let allowed = false;
-  let allowedUntil = 0;
+  let approved: { token: string; tokenUntil: number; accountUntil: number } | undefined;
   let disposed = false;
   let leaving = false;
   let retrySignOut = false;
@@ -80,7 +79,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   let revision = 0;
 
   function lock(state: AccessState, email?: string) {
-    allowed = false;
+    approved = undefined;
     observeDeliveries();
     setAccessTokenProvider(null);
     if (actor && (state === 'error' || state === 'checking')) {
@@ -157,7 +156,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
           return result.ok;
         } : undefined);
         if (!opened) openingMark('verified');
-        return activate(account);
+        return activate(account, verified);
       }
     } catch {
       if (run === revision) lock('error');
@@ -166,16 +165,17 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     }
   }
 
-  function activate(account: Account) {
+  function activate(account: Account, verified: Session) {
     const end = account.expiresAt ? Date.parse(account.expiresAt) : Infinity;
     if (end <= Date.now()) return lock('expired');
-    allowedUntil = end;
+    const alreadyActive = !!approved;
+    approved = { token: verified.access_token, tokenUntil: (verified.expires_at ?? 0) * 1000, accountUntil: end };
     window.clearTimeout(expiry);
     if (end - Date.now() < 2_147_483_647) {
       expiry = window.setTimeout(() => lock('expired'), end - Date.now());
     }
     // Don't invalidate pending requests on routine same-user checks.
-    if (allowed) {
+    if (alreadyActive) {
       if (actor?.role !== account.role) notify('active', account);
       actor = account;
       return;
@@ -183,11 +183,10 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     setAccountStorageScope(project, account.id);
     opened = true;
     actor = account;
-    allowed = true;
     setAccessTokenProvider(async () => {
-      if (!allowed || Date.now() >= allowedUntil) return null;
+      if (!approved || Date.now() >= approved.accountUntil) return null;
       const current = await currentSession();
-      if (!allowed || Date.now() >= allowedUntil) return null;
+      if (!approved || Date.now() >= approved.accountUntil) return null;
       if (current?.user.id !== account.id) {
         changeDocument();
         return null;
@@ -259,7 +258,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
       ++revision;
       return;
     }
-    if (allowed) lock('checking');
+    if (approved) lock('checking');
     void check();
   }
 
@@ -267,14 +266,34 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     if (event.key === null || event.key === sessionKey) sessionChanged();
   }
 
+  // Storage can only confirm continuity of an already approved session. It
+  // cannot open the terminal. Check synchronously before the tab paints, even
+  // if another tab's storage event has not arrived yet.
+  function stillApproved() {
+    const now = Date.now();
+    if (!approved || now >= approved.accountUntil || !(now < approved.tokenUntil)) return false;
+    try {
+      const saved = JSON.parse(localStorage.getItem(sessionKey) ?? 'null');
+      return saved?.user?.id === checkedId && saved.access_token === approved.token;
+    } catch { return false; }
+  }
+
   function visibility() {
-    if (!document.hidden) sessionChanged();
+    if (document.hidden) return;
+    if (stillApproved()) focus();
+    else sessionChanged();
   }
 
   lock('checking');
   // Events can arrive out of order. They can close the gate, never open it.
   openingMark('watch');
-  const { data: { subscription } } = auth.onAuthStateChange(sessionChanged);
+  const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
+    // Supabase also emits SIGNED_IN on tab return. Share the in-flight
+    // verification instead of hiding the workspace or restarting the request.
+    if (event === 'SIGNED_IN' && session && session.user.id === checkedId &&
+        session.access_token === approved?.token && stillApproved()) focus();
+    else sessionChanged();
+  });
   const interval = window.setInterval(refresh, 60_000);
   const stopWatchingPanels = onPanelFocus(focus);
   document.addEventListener('visibilitychange', visibility);
@@ -298,7 +317,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
       window.removeEventListener('pageshow', pageShow);
       window.removeEventListener('storage', storage);
       window.removeEventListener('focus', focus);
-      allowed = false;
+      approved = undefined;
       observeDeliveries();
       setAccessTokenProvider(null);
       clearAccountStorageScope();

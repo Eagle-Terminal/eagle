@@ -16,7 +16,7 @@ import { createAccess, TerminalAccess } from './Access.tsx';
 const project = 'https://fbslneizynkxartimtdw.supabase.co';
 const key = 'sb_publishable_test';
 const config = { url: project, key };
-const alice = { user: { id: 'alice' }, access_token: 'alice-token' } as Session;
+const alice = { user: { id: 'alice' }, access_token: 'alice-token', expires_at: Math.floor(Date.now() / 1000) + 3600 } as Session;
 const bob = { user: { id: 'bob' }, access_token: 'bob-token' } as Session;
 const response = (status: string, id = 'alice', expiresAt: string | null = null) =>
   Response.json({ account: { id, status, expiresAt, role: 'member' } });
@@ -410,6 +410,86 @@ test('a late uninvited response cannot register an account after a silent accoun
   assert.match(accountStorageKey('draft'), /alice/);
 });
 
+test('returning to the same session shares a silent check with focus and Supabase SIGNED_IN, then applies revocation', async t => {
+  const { auth, emit, announce } = stubAuth();
+  const pending = Promise.withResolvers<Response>();
+  const calls = t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const states: AccessState[] = [];
+  const watcher = watchAccess(auth, config, state => states.push(state));
+  t.after(() => { watcher.close(); localStorage.removeItem(authStorageKey(project)); });
+  localStorage.setItem(authStorageKey(project), JSON.stringify(alice));
+  emit(alice);
+  await flush();
+  assert.equal(states.at(-1), 'active');
+  calls.mock.mockImplementation(() => pending.promise);
+  states.length = 0;
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  window.dispatchEvent(new window.Event('focus'));
+  await flush();
+  announce(alice);
+  await flush();
+  assert.deepEqual(states, []);
+  assert.equal(calls.mock.callCount(), 2);
+  assert.match(accountStorageKey('draft'), /alice/);
+  pending.resolve(response('revoked'));
+  await flush();
+  assert.deepEqual(states, ['revoked']);
+  assert.throws(() => accountStorageKey('draft'));
+  await assert.rejects(eagleFetch('/api/chart-history'));
+});
+
+test('visibility locks synchronously when the stored session changed, disappeared or cannot be read', async t => {
+  const { auth, emit, setShared } = stubAuth();
+  const states: AccessState[] = [];
+  const reload = t.mock.fn();
+  t.mock.method(globalThis, 'fetch', async () => response('active'));
+  const watcher = watchAccess(auth, config, state => states.push(state), reload);
+  t.after(() => { watcher.close(); localStorage.removeItem(authStorageKey(project)); });
+  emit(alice);
+  await flush();
+  for (const value of [null, '{', JSON.stringify({ ...alice, access_token: 'new' })]) {
+    if (value === null) localStorage.removeItem(authStorageKey(project));
+    else localStorage.setItem(authStorageKey(project), value);
+    assert.equal(states.at(-1), 'active');
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    assert.equal(states.at(-1), 'checking');
+    assert.throws(() => accountStorageKey('draft'));
+    await flush();
+  }
+  localStorage.setItem(authStorageKey(project), JSON.stringify(bob));
+  setShared(bob);
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  assert.equal(states.at(-1), 'checking');
+  await flush();
+  assert.equal(reload.mock.callCount(), 1);
+  assert.throws(() => accountStorageKey('draft'));
+});
+
+for (const limit of ['account', 'token']) {
+  test('tab return blocks an expired ' + limit + ' even if the background timer has not fired', async t => {
+    const now = Date.now();
+    const end = now + 60_000;
+    const session = limit === 'token' ? { ...alice, expires_at: Math.floor(end / 1000) } : alice;
+    const { auth, emit } = stubAuth();
+    const states: AccessState[] = [];
+    t.mock.method(globalThis, 'fetch', async () => Date.now() >= end
+      ? new Response(null, { status: 401 })
+      : response('active', 'alice', limit === 'account' ? new Date(end).toISOString() : null));
+    const watcher = watchAccess(auth, config, state => states.push(state));
+    t.after(() => { watcher.close(); localStorage.removeItem(authStorageKey(project)); });
+    localStorage.setItem(authStorageKey(project), JSON.stringify(session));
+    emit(session);
+    await flush();
+    assert.equal(states.at(-1), 'active');
+    t.mock.method(Date, 'now', () => end);
+    document.dispatchEvent(new window.Event('visibilitychange'));
+    assert.equal(states.at(-1), 'checking');
+    assert.throws(() => accountStorageKey('draft'));
+    await flush();
+    assert.equal(states.at(-1), 'expired');
+  });
+}
+
 test('storage changes and history restoration close the gate before rechecking the shared identity', async t => {
   const { auth, emit, setShared } = stubAuth();
   const reload = t.mock.fn();
@@ -663,7 +743,25 @@ async function openNotesWindow(t: TestContext, decide: () => Promise<Response>) 
   return { popup, container };
 }
 
-test('IAM revalidation closes detached panels and restores them on the verified dashboard', async t => {
+test('a normal tab return keeps the dashboard and detached Notes visible during a slow access check', async t => {
+  const verification = Promise.withResolvers<Response>();
+  let rechecking = false;
+  const decide = t.mock.fn(async () => rechecking ? verification.promise : response('active'));
+  const { popup, container } = await openNotesWindow(t, decide);
+  localStorage.setItem(authStorageKey(project), JSON.stringify(alice));
+  const notes = byLabel('Notes', popup.document);
+  const before = decide.mock.callCount();
+  rechecking = true;
+  await dispatch(document, new window.Event('visibilitychange'));
+  assert.equal(decide.mock.callCount(), before + 1);
+  assert.ok(!container.querySelector('.eagle-loading'));
+  assert.notEqual(container.querySelector<HTMLElement>('.workspace')!.style.display, 'none');
+  assert.equal(popup.close.mock.callCount(), 0);
+  await act(async () => verification.resolve(response('active')));
+  assert.ok(byLabel('Notes', popup.document) === notes);
+});
+
+test('an unconfirmed session closes detached panels and restores them on the verified dashboard', async t => {
   const verification = Promise.withResolvers<Response>();
   let rechecking = false;
   const { popup } = await openNotesWindow(t, async () => rechecking ? verification.promise : response('active'));
