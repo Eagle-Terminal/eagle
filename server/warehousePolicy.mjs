@@ -11,7 +11,7 @@ import { usRegularClose } from '../src/dashboard/marketSessions.ts';
 const words = text => Object.freeze(text.split(' '));
 
 export const DEFAULT_POLICY = Object.freeze({
-  version: 'w1', // Change it whenever a setting below changes: task ids carry it.
+  version: 'w2', // Change it whenever a setting below changes: task ids carry it.
   groups: Object.freeze({
     A: words('SNOW CSCO AAPL ZM IBM PLTR ASML MSFT QCOM INTC NVDA AVGO AMD MSTR ARM DIS T META GOOG NFLX SPCX GM MCD RACE SBUX GME AMZN BABA TSLA NKE KO WMT PFE AZN JNJ BRK.B V JPM BAC DB LMT RTX FDX GE BA XOM CVX TTE'),
     B: words('BTC/USD ETH/USD SOL/USD XRP/USD ADA/USD DOGE/USD LTC/USD BCH/USD DOT/USD UNI/USD XTZ/USD GRT/USD AVAX/USD AAVE/USD LINK/USD'),
@@ -267,7 +267,10 @@ function evaluateDepth(task, store, session, policy) {
   if (head && (head.span.start <= HISTORY_FLOOR || head.bars.length >= policy.dailyDepth)) return { done: true, missing: [], sizes: [] };
   const before = head ? head.span.start : session.top;
   const bars = policy.dailyDepth - (head?.bars.length ?? 0);
-  return { done: false, missing: [{ start: HISTORY_FLOOR, end: head ? before : session.end }], sizes: [bars], block: block(task, before, undefined, bars, policy) };
+  // A page holds the whole daily history: asking for a full block costs the same as asking for the depth alone, and
+  // leaves the daily-full phase only what did not fit.
+  return { done: false, missing: [{ start: HISTORY_FLOOR, end: head ? before : session.end }], sizes: [bars],
+    block: block(task, before, undefined, policy.blockBars, policy) };
 }
 
 /** What a phase wants covered, given the stored spans. */

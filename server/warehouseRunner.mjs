@@ -266,17 +266,25 @@ export function createWarehouseRunner({
           all(item => deferred(item, 0, 'aborted', false));
         } else if (error instanceof WarehouseDeferred) {
           code = 'deferred';
-          // Pages spent and then deferred: the block is larger than the budget, and repeating it would never finish.
+          // Pages spent before the budget ended are stored: the task goes on below them. Without that progress the block
+          // is larger than the budget, and repeating it would never finish.
           const spent = warehousePages() - pagesBefore;
-          let exhausted = spent > 0;
-          if (spent && need.block) {
+          const left = spent > 0 ? evaluateTask(task, store, policy) : need;
+          const cursor = fingerprint(left);
+          const progressed = JSON.stringify(cursor) !== JSON.stringify(fingerprint(need));
+          let exhausted = spent > 0 && !progressed;
+          if (exhausted && need.block) {
             const bars = Math.min(need.block.options.bars, shrunk.get(task.id) ?? Infinity);
             if (bars > settings.minShrunkBars) {
               shrunk.set(task.id, Math.max(settings.minShrunkBars, Math.floor(bars / 2)));
               exhausted = false;
             }
           }
-          all(item => exhausted
+          if (progressed) {
+            const status = left.done ? 'done' : left.review ? 'blocked' : 'yield';
+            outcomes.push({ id: task.id, status, ...(left.review && { reason: 'identity-review' }), ...(!left.done && { cursor }), global: true, retryAfterMs: error.retryAfterMs },
+              ...open.slice(1).map(item => deferred(item.task, error.retryAfterMs, code)));
+          } else all(item => exhausted
             ? { id: item.id, status: 'retry', reason: 'block-too-large', global: true, retryAfterMs: error.retryAfterMs }
             : deferred(item, error.retryAfterMs, code));
         } else if (code === 'http-429') {

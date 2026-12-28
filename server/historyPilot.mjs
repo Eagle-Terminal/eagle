@@ -221,11 +221,12 @@ function nextPage(token, seen, persistent) {
 /**
  * Up to `wanted` bars in [start, end], newest first from Alpaca, returned oldest first. `reachedStart` tells that
  * Alpaca holds no older bars in the window. Past `maxPages`, `strict` fails the load unless it already holds `enough`
- * bars; otherwise the bars so far return.
+ * bars; otherwise the bars so far return. With `keepPartial` they also return, along with `deferred`, when the
+ * warehouse's page budget ends after some page: the caller stores what was already paid for before giving up.
  */
 async function fetchBars(options) {
   const { symbol, timeframe, start, end, wanted, maxPages, strict, headers, fetch, timeoutMs, countRequest, beforePage, cancel,
-    market = marketOf(symbol), recent, overlap, invalidate, enough } = options;
+    market = marketOf(symbol), recent, overlap, invalidate, enough, keepPartial } = options;
   // A chart requesting a batch's daily tail can use the whole window, or
   // request the missing prefix and confirm the adjustment at their junction.
   if (recent?.length) {
@@ -253,8 +254,13 @@ async function fetchBars(options) {
   const tokens = new Set();
   let pages = 0;
   let reachedStart = false;
+  let deferred;
   for (let page = 1; ; page++) {
-    await beforePage?.();
+    try { await beforePage?.(); } catch (error) {
+      if (!keepPartial || !(error instanceof WarehouseDeferred) || !newestFirst.length) throw error;
+      deferred = error;
+      break;
+    }
     countRequest();
     pages++;
     // Each page has its own time limit: the wait for a place in the minute's budget is not Alpaca's time.
@@ -295,7 +301,7 @@ async function fetchBars(options) {
     previous = time;
     return { time, open, high, low, close, volume };
   });
-  return { bars, pages, reachedStart, newest: oldestFirst.length ? Date.parse(oldestFirst.at(-1).t) : undefined };
+  return { bars, pages, reachedStart, deferred, newest: oldestFirst.length ? Date.parse(oldestFirst.at(-1).t) : undefined };
 }
 
 async function loadSeries({ symbol, interval, session, now, wanted, since = listingStart(symbol), ...rest }) {
@@ -336,8 +342,8 @@ export async function loadRange({ symbol, interval, session, now, before, after,
   const coveredUntil = rangeTop(session, now, before, market);
   if (end < start) return { bars: [], pages: 0, reachedStart: true, coveredUntil };
   const maxPages = Math.min(MAX_RANGE_PAGES, Math.ceil(wanted / 100) + 2);
-  const { bars, pages, reachedStart } = await fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict: false, ...rest });
-  return { bars, pages, reachedStart, coveredUntil };
+  const { bars, pages, reachedStart, deferred } = await fetchBars({ symbol, timeframe, start, end, wanted, maxPages, strict: false, ...rest });
+  return { bars, pages, reachedStart, coveredUntil, deferred };
 }
 
 /**
@@ -763,7 +769,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
                 symbol, interval, session: session.date, now: at, before: fetchHigh, after: fetchLow <= HISTORY_FLOOR ? undefined : fetchLow - 1,
                 wanted: need + overlapAbove.length + overlapBelow.length, since: db.floor(key), headers, fetch, timeoutMs: settings.requestTimeoutMs,
                 countRequest: () => { count.upstreamCalls++; count[renewal ? 'renewalPages' : 'populatePages']++; totals[renewal ? 'renewalPages' : 'populatePages']++; },
-                beforePage: () => alpaca.page(priority, { ticket, signal }), cancel: signal,
+                beforePage: () => alpaca.page(priority, { ticket, signal }), cancel: signal, keepPartial: strict,
                 ...(upper === sessionTop && !below && !overlapAbove.length ? dailyInput(symbol, interval, session.date, need) : {}),
               });
             } finally {
@@ -868,6 +874,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
             restart = true;
             break;
           }
+          if (result.deferred && !kept) throw result.deferred; // Out of budget, with the pages so far stored.
           const served = fetched.filter(bar => bar.time >= low && bar.time < upper).slice(-need);
           if (served.length) { parts.push(served); need -= served.length; }
           if (need === 0) break;

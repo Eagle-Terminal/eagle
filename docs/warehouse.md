@@ -106,20 +106,25 @@ O processo de `server/history-service.mjs` continua sendo o único responsável 
 | Configuração do servidor | Efeito |
 |---|---|
 | `EAGLE_WAREHOUSE_MODE` ausente ou `off` | Sem fila nova, trabalhador ou temporizador de manutenção. O diagnóstico continua disponível com os dados existentes. |
-| `recurring` | Programa os fechamentos, janelas intradiárias prioritárias e validação recente. Uma carga inicial já concedida e interrompida no mesmo escopo pode ser retomada. |
-| `initial` | Concede de forma persistente o plano inicial para a versão e conjunto de ativos. Depois do planejamento inicial, usa o plano recorrente por mercado. |
+| `recurring` | Só a manutenção: fechamentos, janelas intradiárias prioritárias e validação recente. Não continua, não espera e não repete uma carga inicial, que aparece como interrompida se não terminou. |
+| `initial` | Só a carga inicial identificada por `EAGLE_WAREHOUSE_LOAD_ID`. Continua após queda ou reinício, registra o fim no banco e para sozinha. Depois de concluída, reinício, deploy, nova sessão ou nova versão não a repetem. Nunca inicia a manutenção recorrente. |
+| `EAGLE_WAREHOUSE_LOAD_ID` | Nome da autorização da carga: letras minúsculas, números e hífen, padrão `initial-1`. Um nome novo é uma autorização nova: aproveita o que está gravado e tenta de novo o que ficou sem solução. |
 | `EAGLE_WAREHOUSE_PAGES_PER_MINUTE` | Inteiro de 60 a 90, padrão 60. A cota faz parte do limite compartilhado. |
-| `EAGLE_WAREHOUSE_VOLUME_MB` | Capacidade contratada em MB decimais. Exigida para habilitar a manutenção. |
+| `EAGLE_WAREHOUSE_VOLUME_MB` | Capacidade contratada em MB decimais (5000 no plano atual). Exigida para habilitar a manutenção. |
 | `EAGLE_HISTORY_DB` e `EAGLE_HISTORY_MAX_LOADS` | Arquivo persistente local e pelo menos duas vagas. Padrão de quatro vagas. |
 | `EAGLE_HISTORY_AVAILABLE_AFTER_MINUTES` | Mesma margem da consulta interativa de bolsa. Padrão de 30 minutos após o pós-mercado. |
+
+### Falhas isoladas dos gráficos
+
+Um valor `EAGLE_WAREHOUSE_*` inválido, capacidade ausente, ilegível ou acima de 85%, fila que não abre e erros internos repetidos (5 seguidos) suspendem somente o armazém. O serviço dos gráficos continua, o motivo aparece no Monitor como um código fixo e o registro do processo não traz valores, caminhos ou credenciais. Nenhuma carga começa sem capacidade confirmada. O banco principal ausente ou irreconhecível e as demais configurações obrigatórias continuam impedindo a inicialização.
 
 ### Ciclo e limites
 
 1. Ao iniciar ou cruzar a próxima consolidação, detectar a última sessão de cada mercado. A bolsa segue Nova York, normalmente 20h30, com 17h30 no fechamento antecipado de 24/12/2026. A cripto segue 00h05 UTC inclusive em feriados e fins de semana. Confirmar margens e calendário antes de ativar. A cobertura de datas correntes termina em 2027. Atualizar antes da última janela desse ano.
-2. Planejar em blocos de 200 tarefas. A chave combina versão, fase, série e sessão. Uma sessão nova substitui pendências incrementais antigas da mesma série. Preservar aprofundamento diário já autorizado. Cada passo reavalia lacunas e metadados. Sem pendências, o serviço aguarda a janela seguinte.
+2. Planejar em blocos de 200 tarefas. A chave combina versão, fase, série e sessão. Uma sessão nova substitui pendências incrementais antigas da mesma série. Preservar aprofundamento diário já autorizado. Uma carga inicial que atravessa a virada de sessão é replanejada para a nova sessão, e o que já está gravado não gasta página. Cada passo reavalia lacunas e metadados. Sem pendências, o serviço aguarda a janela seguinte.
 3. Executar uma reserva exclusiva de trabalho por vez. Validade de 60 s com renovação a cada 20 s e rejeição de resultados de posse vencida. Lotes de até 100 fechamentos do mesmo mercado conferem até cinco barras de sobreposição recente. Séries sem uma referência confiável ou em conflito voltam para consulta individual. Cada passo individual limita o pedido a 5.000 barras e libera a vaga antes do próximo bloco. A pausa entre passos ativos é de 250 ms, com verificação em repouso no máximo a cada 30 s.
 4. Priorizar sessão, gráficos e antecipações interativas. A manutenção cede com fila, ocupação próxima ao limite ou 75% do orçamento global consumido. O limite padrão de 180 páginas por minuto reserva dez para a sessão. Uma página já em andamento pode atrasar uma consulta simultânea da mesma série. A cota do limitador é local ao processo. Operar com uma única réplica escritora.
-5. Se o limite local impedir a próxima página, aguardar sem cobrar tentativa. Reduzir blocos individuais interrompidos, até o piso de 100 barras ou o tamanho menor já solicitado. Sem progresso nesse piso, limitar as tentativas. No 429 aplicar uma pausa global à manutenção de pelo menos 60 s, respeitando o prazo maior da fonte, com recuo exponencial e variação. Erros recuperáveis têm até cinco tentativas por tarefa. HTTP 401 e 403 pausam a fila. A validação de uma série com lacunas pode solicitar reparo em tarefa própria.
+5. Se o limite local impedir a próxima página, aguardar sem cobrar tentativa. As páginas já recebidas são gravadas e a tarefa continua abaixo delas. Reduzir blocos individuais interrompidos sem nenhum avanço, até o piso de 100 barras ou o tamanho menor já solicitado. Sem progresso nesse piso, limitar as tentativas. No 429 aplicar uma pausa global à manutenção de pelo menos 60 s, respeitando o prazo maior da fonte, com recuo exponencial e variação. Erros recuperáveis têm até cinco tentativas por tarefa. HTTP 401 e 403 pausam a fila. A validação de uma série com lacunas pode solicitar reparo em tarefa própria.
 6. Confirmar os trechos antes de liquidar o trabalho na fila. Se houver queda entre as transações, reavaliar os trechos confirmados no retorno. Páginas consumidas antes de interrupção brusca ou cancelamento podem faltar no contador persistido. O estado da fila não substitui a conferência de cobertura. Uma pausa já gravada impede o planejamento no reinício.
 
 ### Capacidade e administração
@@ -132,9 +137,9 @@ Para operação local com o serviço **parado**, abrir apenas o banco de destino
 |---|---|
 | `pause` | Preserva tarefas e impede novas reservas. |
 | `cancel` | Revoga a posse e cancela tarefas inacabadas sem remover barras. |
-| `resume` | Reabilita as tarefas válidas pausadas ou canceladas. Não revoga a autorização de carga inicial gravada. |
-| `retryFailed` | Reabre tarefas bloqueadas e esgotadas. Investigar a causa antes de usar. Não desfaz pausa. |
+| `resume` | Reabilita as tarefas válidas pausadas ou canceladas. Cada modo continua executando só as próprias fases. |
+| `retryFailed` | Reabre tarefas bloqueadas e esgotadas. Investigar a causa antes de usar. Não desfaz pausa nem reabre uma carga concluída, que exige um novo `EAGLE_WAREHOUSE_LOAD_ID`. |
 
-Para impedir toda retomada, manter a configuração desligada. Em caso de mudança de política, atualizar a versão, executar simulação sem escrita com `estimatePlan` em uma cópia e revisar o custo. Ler em páginas pelo `nextOffset`, com o mesmo instante em todas as chamadas. Abrir o banco cria estruturas do histórico se faltarem. Para preservar a origem, usar sempre uma cópia isolada.
+Para interromper uma carga sem perder nada, mudar o modo para `off`: o registro fica como interrompido e `initial` com o mesmo identificador continua de onde parou. Em caso de mudança de política, atualizar a versão, executar simulação sem escrita com `estimatePlan` em uma cópia e revisar o custo. Ler em páginas pelo `nextOffset`, com o mesmo instante em todas as chamadas. Abrir o banco cria estruturas do histórico se faltarem. Para preservar a origem, usar sempre uma cópia isolada.
 
 O [Monitor](monitor.md) traz os controles de leitura. O [relatório de revisão](warehouse-handoff.md) registra testes, limites e os pontos de integração com a V2.

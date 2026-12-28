@@ -208,6 +208,20 @@ describe('warehouse ranges', () => {
     });
   }
 
+  it('stores the pages already paid for when the budget ends, and continues below them', async () => {
+    const { pilot, clock, alpaca, db } = setup({ pageSize: 5, maxWarehousePagesPerMinute: 2 });
+    const key = seriesKey('AAPL', '1D'), block = { ...warehouse, bars: 14 };
+    await assert.rejects(pilot.range('AAPL', '1D', block), deferred(MINUTE));
+    const [span] = db.spans(key), kept = db.head(key, 20).bars;
+    assert.deepEqual([kept.length, span.start], [10, kept[0].time], 'covered only from its oldest bar');
+    clock.t += MINUTE;
+    assert.equal((await pilot.range('AAPL', '1D', block)).entry.bars, 14);
+    assert.equal(alpaca.calls.length, 4, 'two pages for the four bars left and their overlap, none repeated');
+    assert.equal(db.spans(key).length, 1);
+    assert.deepEqual(db.head(key, 20).bars.slice(-10), kept);
+    db.close();
+  });
+
   it('lets a chart waiting for the same series continue when the warehouse runs out', async () => {
     const { pilot, alpaca, db } = setup({ pageSize: 2, maxWarehousePagesPerMinute: 1 });
     const release = alpaca.hold();

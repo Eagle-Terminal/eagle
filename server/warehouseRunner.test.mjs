@@ -296,6 +296,29 @@ describe('warehouse runner', () => {
     assert.equal(market.calls.length, 0);
   });
 
+  it('keeps the pages of a block larger than the budget, with the same result as an ample one', async () => {
+    const results = [];
+    for (const maxWarehousePagesPerMinute of [2, 90]) {
+      const { clock, market, db, runner, pilot } = setup({ pilot: { maxWarehousePagesPerMinute, fetch: undefined } });
+      // Alpaca may split an answer in more pages than its limit suggests.
+      const paged = createHistoryPilot({ headers: {}, now: () => clock.t, store: db, liveIntervalMs: 0, log: () => {}, maxWarehousePagesPerMinute,
+        fetch: async (url, init) => {
+          const small = new URL(url);
+          small.searchParams.set('limit', String(Math.min(400, Number(small.searchParams.get('limit')))));
+          return market.fetch(small, init);
+        } });
+      const worker = runner({ initialLoad: true, symbols: ['AAPL'], pilot: paged });
+      await drive(worker, clock, result => result.status === 'complete', 10_000);
+      allDone(worker.progress());
+      const key = seriesKey('AAPL', '1D');
+      results.push([JSON.stringify([db.spans(key), db.head(key, 5000).bars]), market.calls.length]);
+      pilot.close();
+    }
+    assert.equal(results[0][0], results[1][0]);
+    // Continuing a block repeats its overlap, never its pages.
+    assert.ok(results[0][1] <= results[1][1] + 4, results.map(item => item[1]).join(' × '));
+  });
+
   it('pauses on a refused credential, from individual loads and from batches', async () => {
     const { clock, market, runner } = setup();
     const worker = runner();

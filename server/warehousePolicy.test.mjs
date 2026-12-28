@@ -99,7 +99,9 @@ test('missing ranges subtract half-open spans', () => {
 test('an empty store asks for the latest bar, the depth and the intraday floor', () => withStore(store => {
   const top = at('2026-11-28');
   assert.deepEqual(evaluateTask(taskOf('daily-close'), store).block.options, { before: top, bars: 1, background: true });
-  assert.deepEqual(evaluateTask(taskOf('daily-depth'), store).block.options, { before: top, bars: 1600, background: true });
+  // The depth task ends at 1,600 bars but asks for a full block, which costs the same page.
+  assert.deepEqual(evaluateTask(taskOf('daily-depth'), store).block.options, { before: top, bars: 5000, background: true });
+  assert.equal(evaluateTask(taskOf('daily-depth'), store).estimatedBars, 1600);
   assert.deepEqual(evaluateTask(taskOf('intraday', 'AAPL', '1m'), store).block.options,
     { before: top, after: at('2026-11-25') + 4 * 3600 - 1, bars: 1920, background: true });
   const full = evaluateTask(taskOf('daily-full'), store);
@@ -113,7 +115,8 @@ test('a partially current store asks only for its gaps', () => withStore(store =
   store.write(key, bars(10, end), start, end, { date: '2026-11-24', complete: true });
   const close = taskOf('daily-close');
   assert.deepEqual(evaluateTask(close, store).block.options, { before: at('2026-11-28'), after: start - 1, bars: 3, background: true });
-  assert.deepEqual(evaluateTask(taskOf('daily-depth'), store).block.options, { before: start, bars: 1590, background: true });
+  assert.deepEqual(evaluateTask(taskOf('daily-depth'), store).block.options, { before: start, bars: 5000, background: true });
+  assert.equal(evaluateTask(taskOf('daily-depth'), store).estimatedBars, 1590);
   store.write(key, [], end, at('2026-11-28'), { date: '2026-11-27', complete: true });
   assert.equal(evaluateTask(close, store).done, true);
   const validate = taskOf('validate-recent', 'AAPL', '1D', 'recurring');
