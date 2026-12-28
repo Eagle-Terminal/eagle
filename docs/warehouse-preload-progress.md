@@ -1,0 +1,25 @@
+# EAGLE · Preparação do armazém para a carga inicial — progresso
+
+Branch `fix/eagle-warehouse-preload`, worktree `Eagle-warehouse-preload`, base `0324853` (origin/main em 28/12/2026).
+Nada de produção: sem carga real, sem páginas reais da Alpaca, sem push, PR ou deploy.
+
+## Decisões de projeto
+
+1. **Cobertura.** O teto de uma sessão de bolsa é o fim do pós-mercado (20h, ou 17h no fechamento antecipado) enquanto o dia de Nova York não terminou; depois da meia-noite, o fim do dia. Nunca se declara além do que a consulta pediu. O gráfico aceita a série coberta até o pós-mercado, sem página extra; o trecho das 20h às 24h é completado na renovação seguinte.
+2. **Cobertura antiga.** Tabela aditiva marca como "a confirmar" o trecho intradiário de bolsa desde 07/12/2026 às 20h. Barras e trechos não mudam, o gráfico não é afetado e só o armazém consulta de novo.
+3. **Identidade.** Registro com evidências (`server/instrumentIdentity.mjs`) define a data da listagem atual. O banco preserva as barras anteriores no lugar e deixa de servi-las. Casos não registrados (lacuna longa ou sequência longa de velas de preenchimento) param a ampliação daquele ativo e viram pendência.
+4. **Modos.** `initial` é uma autorização com identificador e fim registrado; `recurring` só executa fases recorrentes.
+5. **Falhas.** Problema do armazém vira estado exibido no Monitor, nunca encerra o processo.
+6. **Páginas.** Bloco interrompido pela cota grava o que já recebeu; a fase de profundidade usa a mesma página para trazer o histórico completo.
+
+## Fatos confirmados
+
+- SIP opera 23x5 desde 06/12/2026 (21h–4h, pausa 20h–21h): alerta UTP 2026-24 e página "NMS Exchanges 23/5 Overnight" da Alpaca. Nas barras auditadas não há nenhuma entre 20h e 21h desde então. O feed continua sendo o SIP; BOATS e overnight são feeds separados e não são usados.
+- A Alpaca identifica séries pelo ticker e mapeia por `asof` (padrão: hoje). A equipe da Alpaca admite falhas no mapeamento (fórum, caso Q).
+- Nas 2.017 séries diárias: 9 lacunas longas e 10 sequências de 79 ou mais velas planas sem volume. A maior sequência legítima (BH.A) tem 9.
+
+## Etapas
+
+- [x] Worktree, dependências, leitura e linha de base
+- [ ] Cobertura · [ ] Identidade · [ ] Modos · [ ] Isolamento · [ ] Páginas · [ ] Monitor
+- [ ] Suíte completa, build, inventário · [ ] Simulação · [ ] Relatórios

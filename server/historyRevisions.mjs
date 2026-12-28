@@ -9,6 +9,9 @@ export function historyRevisions(db) {
     CREATE TABLE IF NOT EXISTS generations (
       generation INTEGER NOT NULL, series TEXT NOT NULL, archive TEXT NOT NULL, session TEXT, complete INTEGER,
       revision INTEGER NOT NULL, reason TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY (generation, series)) WITHOUT ROWID;
+    -- Coverage to be confirmed again (historyStore.mjs), at most one stretch per series, and the one-off steps already taken.
+    CREATE TABLE IF NOT EXISTS unverified (series TEXT PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS history_marks (mark TEXT PRIMARY KEY, created TEXT NOT NULL) WITHOUT ROWID;
   `);
   const q = {
     info: db.prepare('SELECT session, complete, resets FROM series WHERE series = ?'),
@@ -19,6 +22,8 @@ export function historyRevisions(db) {
     list: db.prepare('SELECT generation, series, revision, reason, created FROM generations ORDER BY generation, series'),
     moveBars: db.prepare('UPDATE bars SET series = ? WHERE series = ?'),
     moveSpans: db.prepare('UPDATE spans SET series = ? WHERE series = ?'),
+    moveUnverified: db.prepare('UPDATE unverified SET series = ? WHERE series = ?'),
+    copyUnverified: db.prepare('INSERT INTO unverified SELECT ?, start, end FROM unverified WHERE series = ?'),
     copyBars: db.prepare('INSERT INTO bars SELECT ?, time, open, high, low, close, volume FROM bars WHERE series = ?'),
     copySpans: db.prepare('INSERT INTO spans SELECT ?, start, end FROM spans WHERE series = ?'),
     // Every retirement and restore advances the revision, so answers of two generations are never joined.
@@ -41,6 +46,7 @@ export function historyRevisions(db) {
         q.add.run(generation, key, target, info?.session ?? null, info?.complete ?? null, info?.resets ?? 0, reason, now);
         q.moveBars.run(target, key);
         q.moveSpans.run(target, key);
+        q.moveUnverified.run(target, key);
       }
       q.retire.run(key, now);
     }
@@ -60,6 +66,7 @@ export function historyRevisions(db) {
       for (const { series, archive: source, session, complete } of members) {
         q.copyBars.run(series, source);
         q.copySpans.run(series, source);
+        q.copyUnverified.run(series, source);
         q.describe.run(session, complete, series);
       }
       return replaced;

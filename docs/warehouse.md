@@ -24,6 +24,16 @@ A política usa o catálogo existente e considera o pré e o pós-mercado para a
 - **C · 3 ETFs** — SPY QQQ IBIT.
 - **D · 1.951 instrumentos** — demais símbolos do catálogo. Alterações na política exigem nova versão e validação antes de enfileirar.
 
+### Cobertura noturna
+
+Desde 06/12/2026 o SIP também negocia das 21h às 4h de Nova York, com pausa das 20h às 21h ([aviso UTP 2026-24](https://www.nasdaqtrader.com/TraderNews.aspx?id=UTP2026-24), [Alpaca](https://docs.alpaca.markets/us/docs/nms-exchanges-235-overnight-dec-6-2026)). As barras noturnas gravadas vêm do próprio feed SIP. BOATS e overnight são feeds separados e não são consultados.
+
+- **Fim de uma sessão de bolsa:** a busca e a cobertura terminam no fim do pós-mercado (20h, ou 17h no fechamento antecipado), nunca além do atraso da fonte. O resultado é o mesmo a qualquer hora da noite ou da madrugada.
+- **A noite pertence à sessão seguinte:** a próxima busca continua das 20h e traz o trecho das 21h às 4h junto com o novo dia, inclusive depois de fim de semana e feriado. O planejador conta essas horas como abertas, então uma falha nesse trecho é pedida de novo.
+- **Sem negócios × incompleto:** minutos sem negócio dentro de um trecho pedido até o fim não geram barra e ficam cobertos. Se a sessão inteira não trouxe barra, a cobertura para na última barra conhecida e a sessão é pedida de novo; só uma barra posterior confirma que ali não houve negócio.
+- **Coberturas antigas:** a versão anterior marcava o dia como coberto até a meia-noite. Ao abrir o banco pela primeira vez, esta versão registra em `unverified`, por série intradiária de bolsa, o trecho a partir de 07/12/2026 às 20h. Nenhuma barra ou trecho muda e o gráfico continua lendo tudo sem nova consulta. Só a manutenção pede o trecho de novo, compara com o que está gravado e retira a marca. A versão anterior ignora a tabela: se ela voltar a operar e gravar à noite, apagar a linha de `history_marks` com o serviço parado faz a marcação rodar outra vez.
+- **Gráfico:** os horários exibidos não mudaram (Regular e Extended, das 4h às 20h). Cripto continua por dia UTC, 24 horas.
+
 ### Pendências de identificação e cobertura
 
 A seleção veio de SCREENER e SCREENER ETF da planilha local de 04/12/2026, acrescida de SPY. Manter as grafias de origem na investigação.

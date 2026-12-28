@@ -45,9 +45,10 @@ const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
  * - `minutesSince` (YYYY-MM-DD): the first session with minute bars (default 2026-09-01), so pages stay quick.
  * - `thin`: symbols that trade only a few minutes of some sessions (gaps in the day and whole sessions without trades).
  * - `listed` ({ SYMBOL: date }): the first session of a symbol (a short history); `empty`: symbols with no bars at all.
+ * - `night`: SIP trades overnight too, as since 2026-12-06: from 21:00 on the eve of a session to 4:00 (none at 20:00-21:00).
  * - `state.failWith` (HTTP status for every request), `state.failSymbols`, `state.split` ({ symbol, date, factor, on }).
  */
-export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], listed = {}, empty = [], state = {}, zeroVolume = [] } = {}) {
+export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], listed = {}, empty = [], state = {}, zeroVolume = [], night = false } = {}) {
   const calls = [];
   const daily = new Map();
   const factorOf = (symbol, day) => state.split?.on && state.split.symbol === symbol && day < state.split.date ? state.split.factor : 1;
@@ -166,8 +167,24 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
         const step = STEP[timeframe];
         const first = newYork(Math.max(start, newYorkInstant(minutesSince, 0))).date;
         for (let day = first; day <= newYork(end).date; day = addDays(day, 1)) {
+          if (!hasBars(symbol, day)) continue;
           const i = sessionIndex.get(day);
-          if (i === undefined || !hasBars(symbol, day)) continue;
+          const overnight = (session, from, to) => {
+            for (let bucket = from; bucket < to; bucket += step) {
+              const t = newYorkInstant(day, bucket);
+              if (t < start || t > end) continue;
+              let last = bucket + step;
+              while (last > bucket && newYorkInstant(day, last - 1) > clock.t - SIP_DELAY) last--;
+              const bar = group(symbol, session, bucket, last);
+              if (bar) out.push({ t: new Date(t).toISOString(), ...adjusted(bar, factorOf(symbol, day)) });
+            }
+          };
+          if (night && i !== undefined && day >= '2026-12-07') overnight(i, 0, 240);
+          const eve = night && day >= '2026-12-06' ? sessionIndex.get(addDays(day, 1)) : undefined;
+          if (i === undefined) {
+            if (eve !== undefined) overnight(eve, 1260, 1440);
+            continue;
+          }
           const { close } = SESSIONS[i];
           // Daylight saving changes at 2:00, so past 4:00 a session's minutes are a fixed offset from its 4:00.
           const four = newYorkInstant(day, 240);
@@ -182,6 +199,7 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
             const bar = group(symbol, i, bucket, last);
             if (bar) out.push({ t: new Date(t).toISOString(), ...adjusted(bar, factorOf(symbol, day)) });
           }
+          if (eve !== undefined) overnight(eve, 1260, 1440);
         }
       }
       if (p.get('sort') === 'desc') out.reverse();

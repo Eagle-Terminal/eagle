@@ -160,8 +160,13 @@ export function chartInstant(time) {
   return newYorkInstant(new Date(midnight).toISOString().slice(0, 10), Math.floor((ms - midnight) / MINUTE)) + ms % MINUTE;
 }
 
-/** Last instant a query for the closed `session` may reach. */
-const sessionEnd = (session, now) => Math.min(newYorkInstant(addDays(session, 1), 0) - 1000, now - SIP_DELAY_MS);
+/**
+ * Last instant a query for the closed `session` may reach: the end of its post-market, and never what the feed still
+ * withholds. SIP trades again from 21:00 ET, but those hours belong to the next session and are not over: covering the
+ * day to midnight on the evening of the load would lose them. The next session's query continues from here.
+ */
+const sessionEnd = (session, now) =>
+  Math.min(newYorkInstant(session, calendar(session) + POST_MARKET_MINUTES) - 1000, now - SIP_DELAY_MS);
 
 /** UTC instant of midnight starting a date (YYYY-MM-DD). */
 const utcMidnight = date => Date.parse(date + 'T00:00:00Z');
@@ -607,14 +612,14 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
    * written to the store: only whole buckets, so the stretch it covers starts at the first bucket the finer base holds
    * entirely. Undefined when no finer base holds the bars just below `upper`.
    */
-  function derive({ key, symbol, interval, session, upper, floor, need, sessionTop, revision, signal }) {
+  function derive({ key, symbol, interval, session, upper, floor, need, sessionTop, revision, signal, strict }) {
     const db = settings.store;
     const size = (INTRADAY_BASES[interval] ?? 0) * 60;
     for (const finer of FINER[interval] ?? []) {
       const fineKey = seriesKey(symbol, finer);
       const ratio = INTRADAY_BASES[interval] / INTRADAY_BASES[finer];
       const limit = (need + 1) * ratio;
-      const read = db.read(fineKey, upper, floor > HISTORY_FLOOR ? floor - 1 : undefined, limit);
+      const read = db.read(fineKey, upper, floor > HISTORY_FLOOR ? floor - 1 : undefined, limit, strict);
       if (!read.span) continue;
       const lowest = read.bars.length === limit ? read.bars[0].time : Math.max(read.span.start, floor);
       const start = Math.ceil(lowest / size) * size;
@@ -626,7 +631,8 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       // Finer bars alone cannot confirm a split. Check every overlap under the write lock.
       // If unverified, let the ordinary provider path check the seam and retire siblings together.
       signal?.throwIfAborted();
-      const saved = db.write(key, bars, start, end, state, { revision, matches: sameAdjustment, confirmed: false });
+      const saved = db.write(key, bars, start, end, state, { revision, matches: sameAdjustment, confirmed: false },
+        db.unverified(fineKey, start, end));
       if (saved === 'conflict') return { conflict: true };
       if (!saved || saved === 'incomplete') continue;
       return { bars, start, corrections: saved.corrections };
@@ -648,8 +654,10 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
     const sessionTop = rangeTop(session.date, at, LATEST_RANGE_TIME, market);
     const floor = after === undefined ? HISTORY_FLOOR : after + 1;
     const expectedNewest = market.chartTime(Math.floor(market.expectedNewest(interval, session.date) / 1000));
-    // End of the session's day in chart time. Until midnight ET the session top follows the clock (the SIP delay), so a
-    // stretch covered only to it would look incomplete to every later request. A crypto day ends at midnight UTC.
+    // The warehouse asks again for coverage an earlier version may have declared without having it; charts just read it.
+    const strict = priority === PRIORITY.warehouse;
+    // End of the session's day in chart time. The daily bar is the only one of its day, so with it the whole day is
+    // covered; an intraday base is covered only as far as it was asked (sessionEnd).
     const dayEnd = Date.parse(addDays(session.date, 1) + 'T00:00:00Z') / 1000;
     const totals = { pages: 0, upstreamMs: 0, storeMs: 0, queueMs: 0, populatePages: 0, renewalPages: 0, derivedBars: 0 };
     const timed = (field, work) => { const t = performance.now(); try { return work(); } finally { totals[field] += performance.now() - t; } };
@@ -663,7 +671,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
       let need = wanted, upper = top, reachedStart = false, reset = false, cutShort = false;
       while (need > 0 && upper > floor) {
         signal?.throwIfAborted();
-        const stored = timed('storeMs', () => db.read(key, upper, after, need));
+        const stored = timed('storeMs', () => db.read(key, upper, after, need, strict));
         count.storeReads++;
         if (stored.span) {
           if (stored.bars.length) { parts.push(stored.bars); need -= stored.bars.length; }
@@ -685,7 +693,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           continue;
         }
         // A finer base that holds the stretch below `upper` gives this base without Alpaca, written as this base's own bars.
-        const derived = timed('storeMs', () => derive({ key, symbol, interval, session, upper, floor, need, sessionTop, revision, signal }));
+        const derived = timed('storeMs', () => derive({ key, symbol, interval, session, upper, floor, need, sessionTop, revision, signal, strict }));
         if (derived?.bars) {
           count.derivedBars += derived.bars.length;
           totals.derivedBars += derived.bars.length;
@@ -703,13 +711,16 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         // A missing stretch [low, upper): down to the stored stretch below it, or to the floor.
         // The stored stretch above is checked whenever it starts where the missing one ends, as when the browser asks
         // for the bars before the oldest one it holds.
-        const { below, overlapBelow, overlapAbove } = timed('storeMs', () => {
-          const below = db.below(key, upper);
-          const above = db.above(key, upper);
+        const { below, overlapBelow, overlapAbove, doubtful } = timed('storeMs', () => {
+          const below = db.below(key, upper, strict);
+          const above = db.above(key, upper, strict);
+          const doubt = strict ? db.unverified(key, below && below.end > floor ? below.end : floor, upper) : undefined;
           return {
             below: below && below.end > floor ? below : undefined,
             overlapBelow: below && below.end > floor ? db.edge(key, Math.max(below.start, floor), below.end, settings.overlapBars) : [],
             overlapAbove: above?.start === upper ? db.edge(key, upper, above.end, settings.overlapBars, true) : [],
+            // Bars already stored inside a stretch asked again: they must come back too, with the same prices.
+            doubtful: doubt ? db.edge(key, doubt.start, doubt.end, need) : [],
           };
         });
         const low = below ? below.end : floor;
@@ -740,7 +751,7 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
         const request = ask();
         // The overlap: stored bars must all come back, with the same prices unless the adjustment changed. Bars older
         // than a limited (newest first) answer are legitimately absent.
-        const check = [...overlapBelow, ...overlapAbove];
+        const check = [...overlapBelow, ...doubtful, ...overlapAbove];
         const inspect = answer => {
           const byTime = new Map(answer.bars.map(bar => [bar.time, bar]));
           if (derived?.conflict && !overlapBelow.some(bar => byTime.has(bar.time))) return 'incomplete';
@@ -791,13 +802,13 @@ export function createHistoryPilot({ headers, fetch = globalThis.fetch, now = Da
           const corrected = verdict === 'changed' ? 0 : seen.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
           count.corrections += corrected;
           // The fetched window is complete down to its oldest bar, or to its floor when Alpaca had no older bar in it.
-          // At the closed session, a series holding the session's last expected bar is covered to the end of that day,
-          // while Alpaca is still asked only up to the SIP delay; without that bar it is stored only up to its newest bar
-          // so it is asked for again.
+          // At the closed session, a series holding the session's last expected bar is covered as far as Alpaca was asked;
+          // without that bar it is stored only up to its newest bar, so it is asked for again. An absence is only taken as
+          // "no trades" once a later bar arrives above it.
           const newest = fetched.at(-1)?.time;
           const coverStart = result.reachedStart ? fetchLow : fetched[0].time;
           const atTop = upper === sessionTop;
-          const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? Math.max(fetchHigh, dayEnd) : newest === undefined ? coverStart : newest + 1;
+          const coverEnd = !atTop ? fetchHigh : newest >= expectedNewest ? (interval === '1D' ? Math.max(fetchHigh, dayEnd) : fetchHigh) : newest === undefined ? coverStart : newest + 1;
           const state = atTop ? { date: session.date, complete: newest >= expectedNewest } : undefined;
           signal?.throwIfAborted();
           if (verdict === 'changed') {

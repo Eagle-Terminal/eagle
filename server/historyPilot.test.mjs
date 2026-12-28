@@ -143,11 +143,16 @@ describe('history pilot', () => {
     assert.equal((await pilot.get('AMD', '1D')).entry.reachedStart, false);
   });
 
-  it('ends the request at least 16 minutes in the past', async () => {
-    const alpaca = fakeAlpaca();
-    const { pilot } = pilotAt(et('2026-12-03', '20:30'), alpaca);
-    await pilot.get('AAPL', '1D');
-    assert.equal(Date.parse(new URL(alpaca.calls[0]).searchParams.get('end')), et('2026-12-03', '20:14'));
+  it('ends the request with the post-market, and always at least 16 minutes in the past', async () => {
+    for (const [time, margin, end] of [
+      ['20:30', 30, et('2026-12-03', '20:00') - 1000], ['23:59', 30, et('2026-12-03', '20:00') - 1000],
+      ['20:05', 5, et('2026-12-03', '19:49')], // The session counts as closed before the feed serves all of it.
+    ]) {
+      const alpaca = fakeAlpaca();
+      const { pilot } = pilotAt(et('2026-12-03', time), alpaca, { availableAfterMinutes: margin });
+      await pilot.get('AAPL', '1D');
+      assert.equal(Date.parse(new URL(alpaca.calls[0]).searchParams.get('end')), end, time);
+    }
   });
 
   it('shares one load among concurrent requests for the same series only', async () => {
@@ -549,7 +554,7 @@ describe('history ranges', () => {
     assert.deepEqual([a.state, b.state, alpaca.calls.length, count('AMD', '1h').rangeJoined], ['range', 'joined', 1, 1]);
     const body = JSON.parse(a.entry.json);
     assert.equal(body.bars.at(-1).time, wallTime('2026-12-02', '19:00'), 'the last hour of the closed session');
-    assert.equal(body.coveredUntil, wallTime('2026-12-03', '00:00'), 'the covered span stops at the closed session, so a newer one is asked for later');
+    assert.equal(body.coveredUntil, wallTime('2026-12-02', '20:00'), 'the covered span stops at the closed session, so a newer one is asked for later');
   });
 
   it('serves a smaller first answer when the local tests ask for it', async () => {

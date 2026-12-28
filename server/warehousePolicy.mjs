@@ -104,6 +104,9 @@ const EARLY_2025 = new Set(words('07-03 11-28 12-24'));
 
 const DAY = 86_400;
 const PRE_MARKET = 4 * 3600; // Extended-hours bars of a stock session start at 04:00 New York time.
+// SIP trades overnight since Sunday 2026-12-06: from 21:00 on the eve of a session, with a pause after its post-market.
+const NIGHT_SINCE = '2026-12-07';
+const NIGHT_OPEN = 3 * 3600; // Before the session's midnight.
 const MAX_SESSIONS = 5000;
 const MAX_DAILY_DEPTH = 20_000;
 const dayStart = date => Date.parse(date + 'T00:00:00Z') / 1000;
@@ -164,8 +167,9 @@ export function floorStart(crypto, date, count) {
 function hasOpenTime(crypto, start, end) {
   if (end <= start) return false;
   if (crypto) return true;
-  for (let day = dateOf(start); day <= dateOf(end - 1); day = addDays(day, 1)) {
-    if (nyClose(day) !== null && start < sessionBounds(false, day).end && end > dayStart(day) + PRE_MARKET) return true;
+  for (let day = dateOf(start); day <= dateOf(end - 1 + NIGHT_OPEN); day = addDays(day, 1)) {
+    const open = dayStart(day) + (day >= NIGHT_SINCE ? -NIGHT_OPEN : PRE_MARKET);
+    if (nyClose(day) !== null && start < sessionBounds(false, day).end && end > open) return true;
   }
   return false;
 }
@@ -242,10 +246,11 @@ function gapBars({ market, interval }, gap) {
   const crypto = market === 'crypto';
   const first = Math.max(gap.start, HISTORY_START);
   if (interval === '1D') return Math.max(1, Math.ceil(gap.end / DAY) - Math.floor(first / DAY));
-  const perDay = (crypto ? 1440 : 960) / Number.parseInt(interval, 10);
-  let days = 0;
-  for (let day = dateOf(first); day <= dateOf(gap.end - 1); day = addDays(day, 1)) if (trades(crypto, day)) days++;
-  return Math.max(1, days) * perDay;
+  let minutes = 0;
+  for (let day = dateOf(first); day <= dateOf(gap.end - 1); day = addDays(day, 1)) {
+    if (trades(crypto, day)) minutes += crypto ? 1440 : day >= NIGHT_SINCE ? 1380 : 960;
+  }
+  return Math.ceil((minutes || (crypto ? 1440 : 960)) / Number.parseInt(interval, 10));
 }
 
 const block = (task, before, after, bars, policy) => ({

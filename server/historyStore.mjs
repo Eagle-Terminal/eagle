@@ -2,12 +2,18 @@
 // A series is the pilot's cache key, which carries the feed and the adjustment, so bars of another feed or adjustment
 // never meet. `spans` records the stretches known to be complete: [start, end) in chart time, where start 0 means the
 // history starts there. Reads take only the requested range through the primary key; nothing is loaded whole.
+// `unverified` holds one stretch per series whose coverage an earlier version may have declared without asking for all of
+// it. Its bars are valid and the charts keep reading them; only strict callers (the warehouse) treat it as missing.
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { historyRevisions } from './historyRevisions.mjs';
 
 /** Chart time standing for "the history starts here" in a span. */
 export const HISTORY_FLOOR = 0;
+// Until this version, an evening load (20:30-24:00 ET) was recorded as covered to midnight. SIP trades overnight since
+// 2026-12-06, so from the first such evening on, those hours may be missing.
+const FALSE_COVERAGE_SINCE = Date.parse('2026-12-07T20:00:00Z') / 1000;
+const COVERAGE_MARK = 'evening-coverage-2026-12-07';
 /** Chart notices kept (rows) and the window in which an equivalent notice adds to the same row. */
 export const NOTICE_DEFAULTS = { maxNotices: 2000, noticeWindowMs: 60 * 60_000 };
 const NOTICE_FIELDS = ['kind', 'ticker', 'symbol', 'timeframe', 'session', 'base', 'range', 'reason'];
@@ -38,8 +44,21 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     CREATE INDEX IF NOT EXISTS notices_last ON notices (last_at);
   `);
   const revisions = historyRevisions(db);
+  if (!db.prepare('SELECT 1 FROM history_marks WHERE mark = ?').get(COVERAGE_MARK)) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`INSERT OR REPLACE INTO unverified SELECT series, max(max(start), ?1), max(end) FROM spans
+        WHERE series LIKE 'v1|sip|%' AND series NOT LIKE '%|1D' AND end > ?1 GROUP BY series`).run(FALSE_COVERAGE_SINCE);
+      db.prepare('INSERT INTO history_marks VALUES (?, ?)').run(COVERAGE_MARK, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
   const q = {
     spans: db.prepare('SELECT start, end FROM spans WHERE series = ? ORDER BY start'),
+    unverified: db.prepare('SELECT start, end FROM unverified WHERE series = ?'),
+    allUnverified: db.prepare('SELECT series, start, end FROM unverified ORDER BY series'),
+    setUnverified: db.prepare('INSERT OR REPLACE INTO unverified VALUES (?, ?, ?)'),
+    dropUnverified: db.prepare('DELETE FROM unverified WHERE series = ?'),
     covering: db.prepare('SELECT start, end FROM spans WHERE series = ? AND start < ? AND end >= ? ORDER BY end DESC LIMIT 1'),
     top: db.prepare('SELECT start, end FROM spans WHERE series = ? ORDER BY end DESC LIMIT 1'),
     range: db.prepare(`SELECT time, open, high, low, close, volume FROM bars
@@ -79,13 +98,35 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     for (const b of bars) q.insert.run(series, b.time, b.open, b.high, b.low, b.close, b.volume);
   };
 
+  /** The stretches known to be complete: without the unverified one. */
+  function confirmedSpans(series) {
+    const spans = q.spans.all(series), doubt = q.unverified.get(series);
+    if (!doubt) return spans;
+    return spans.flatMap(span => span.end <= doubt.start || span.start >= doubt.end ? [span] : [
+      ...(span.start < doubt.start ? [{ start: span.start, end: doubt.start }] : []),
+      ...(span.end > doubt.end ? [{ start: doubt.end, end: span.end }] : []),
+    ]);
+  }
+  /** After writing [start, end): that part is confirmed, except what its own source had unverified (`inherited`). */
+  function settleUnverified(series, start, end, inherited) {
+    const held = q.unverified.get(series);
+    let left = held;
+    if (held && start <= held.start && end > held.start) left = end >= held.end ? undefined : { start: end, end: held.end };
+    else if (held && end >= held.end && start < held.end) left = { start: held.start, end: start };
+    if (inherited) left = { start: Math.min(left?.start ?? Infinity, inherited.start), end: Math.max(left?.end ?? 0, inherited.end) };
+    if (left) q.setUnverified.run(series, left.start, left.end);
+    else if (held) q.dropUnverified.run(series);
+  }
+
   return {
     /**
      * Up to `limit` bars before `before` (and newer than `after`), newest first in SQL and returned oldest first, from
      * the complete stretch that reaches `before`. Without such a stretch, `span` is undefined and nothing is read.
+     * `strict`, here and in `below` and `above`: the unverified stretch counts as missing.
      */
-    read(series, before, after, limit) {
-      const span = q.covering.get(series, before, before);
+    read(series, before, after, limit, strict = false) {
+      const span = strict ? confirmedSpans(series).findLast(item => item.start < before && item.end >= before)
+        : q.covering.get(series, before, before);
       if (!span) return { span: undefined, bars: [] };
       const low = Math.max(span.start, after === undefined ? -Infinity : after + 1);
       const bars = q.range.all(series, low, before, limit).reverse();
@@ -103,9 +144,16 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       return { span, bars };
     },
     /** The stretch that ends latest below `time` (ends before it), if any. */
-    below: (series, time) => q.below.get(series, time),
+    below: (series, time, strict = false) => strict ? confirmedSpans(series).findLast(span => span.end < time) : q.below.get(series, time),
     /** The stretch that starts first at or after `time`, if any. */
-    above: (series, time) => q.above.get(series, time),
+    above: (series, time, strict = false) => strict ? confirmedSpans(series).find(span => span.start >= time) : q.above.get(series, time),
+    /** The unverified stretch of a series within [low, high), if any; without a series, every one. */
+    unverified(series, low = 0, high = Infinity) {
+      if (series === undefined) return q.allUnverified.all().map(row => ({ ...row }));
+      const doubt = q.unverified.get(series);
+      if (!doubt || doubt.start >= high || doubt.end <= low) return undefined;
+      return { start: Math.max(doubt.start, low), end: Math.min(doubt.end, high) };
+    },
     /** Data revision. Answers of different revisions must not be joined. */
     revision: series => q.info.get(series)?.resets ?? 0,
     /** Up to `limit` stored bars in [low, high), oldest first: the newest of them, or with `oldest` the oldest. */
@@ -117,8 +165,9 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
      * A batch may seed an empty series or extend a verified overlap. A changed adjustment
      * requires independent confirmation. Validate and replace under the same lock; the replaced bars are archived.
      * Returns 'incomplete', writing nothing, when the batch lacks some of the stored bars it overlaps.
+     * `inherited`: the part of it whose source is itself unverified (see `unverified`).
      */
-    write(series, bars, start, end, session, guard) {
+    write(series, bars, start, end, session, guard, inherited) {
       if (!(end > start)) return;
       let corrections = guard?.corrections ?? 0, reset = false;
       const saved = transaction(() => {
@@ -162,6 +211,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
         }
         q.deleteSpans.run(series);
         for (const s of [...keep, merged]) q.addSpan.run(series, s.start, s.end);
+        settleUnverified(series, start, end, inherited);
         if (session) q.setInfo.run(series, session.date, session.complete ? 1 : 0, new Date().toISOString());
         if (corrections) q.revise.run(series, new Date().toISOString());
         return true;
@@ -232,7 +282,8 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     },
     noticeSettings: () => ({ rows: q.noticeRows.get().rows, maxRows: maxNotices, windowMinutes: noticeWindowMs / 60_000 }),
     info: series => q.info.get(series),
-    spans: series => q.spans.all(series),
+    /** The complete stretches, without the unverified one. */
+    spans: confirmedSpans,
     stats() {
       const size = suffix => { try { return statSync(path + suffix).size; } catch { return 0; } };
       return { ...counts, bytes: size(''), walBytes: size('-wal'), cacheKiB };
