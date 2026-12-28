@@ -50,8 +50,9 @@ test('the first row is a failed source, while hidden panel failures stay visible
   assert.equal(rows.length,sourceIds.length);
   assert.equal(rows[0].getAttribute('aria-controls'),'detail-short');
   const line = container.querySelector('[aria-controls="detail-stocks"]')!;
-  assert.ok(line.querySelector('.sourceHealth.health-ok'));
-  assert.ok(line.querySelector('.hiddenTag .health-error'));
+  const summary = line.closest('.apiSummary')!;
+  assert.ok(summary.querySelector('.sourceHealth.health-ok'));
+  assert.ok(summary.querySelector('.hiddenTag .health-error'));
   const stockLinks = liveRows(samples,now).find(row => row.id === 'stocks')!.links;
   const compact = splitLinks(stockLinks, false, '', 2);
   assert.equal(compact.visible.length, 2);
@@ -59,8 +60,8 @@ test('the first row is a failed source, while hidden panel failures stay visible
   assert.ok(compact.hidden.some(link => link.state === 'error'));
   await click(line);
   assert.equal(line.getAttribute('aria-expanded'),'true');
-  assert.equal(line.querySelector('.hiddenTag'),null);
-  assert.match(line.textContent!,/Seasonality/);
+  assert.equal(summary.querySelector('.hiddenTag'),null);
+  assert.match(summary.textContent!,/Seasonality/);
   await click(rows[0]);
   assert.equal(line.getAttribute('aria-expanded'), 'false');
   assert.equal(container.querySelectorAll('.isOpen').length,1);
@@ -140,10 +141,10 @@ test('administrator sees the feed and a failed refresh removes all previous gree
     else Reflect.deleteProperty(document,'visibilityState'); });
   const {container} = await render(<AccessActor value={{id:'A',role:'owner'}}><Monitor/></AccessActor>);
   assert.equal(reads,1);
-  assert.ok(container.querySelector('.lineButton .sourceHealth.health-ok'));
+  assert.ok(container.querySelector('.apiSummary .sourceHealth.health-ok'));
   await act(async()=>{container.querySelector<HTMLButtonElement>('.renew')!.click();});
   assert.equal(reads,2);
-  assert.equal(container.querySelector('.lineButton .sourceHealth.health-ok'),null);
+  assert.equal(container.querySelector('.apiSummary .sourceHealth.health-ok'),null);
   assert.match(container.querySelector('[role=alert]')!.textContent!,/indisponível/);
 });
 

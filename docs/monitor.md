@@ -6,13 +6,22 @@ Selecione **API Monitor** logo abaixo de **Users** no menu lateral das configura
 
 Cada linha corresponde a uma fonte ou serviço. A coluna **Status** informa o resultado da última observação da API. Cada etiqueta mostra o último resultado recebido pelo código do painel. Por exemplo, a Alpaca pode responder e a Watchlist receber só parte das linhas. Nesse caso os indicadores podem divergir.
 
-- Clique na linha para ver todos os painéis, a origem do sinal, o horário e, quando disponíveis, o código HTTP e a duração da rota. **+N** resume a situação mais grave entre os vínculos ocultos.
+- Clique no nome da fonte ou em **+N** para ver todos os painéis, a origem do sinal, o horário e, quando disponíveis, o código HTTP e a duração da rota. **+N** resume a situação mais grave entre os vínculos ocultos.
+- Passe o mouse, use Tab ou toque em uma etiqueta ou no status da API para abrir o cartão de diagnóstico. Esc fecha o cartão. A consulta usa a última atualização do Monitor e não gera chamadas extras.
 - Busque pelo nome da API, pelo tipo de dado ou pelo nome do painel. Os filtros de estado e a ordenação atuam sobre a fonte.
 - Os horários são UTC. **Último sinal** indica quando houve uma observação. O horário do dado, quando conhecido, aparece na linha expandida. Um pedido histórico antigo não conta como atraso do mercado atual.
 - Quando há uma confirmação recente, a linha expandida distingue **Uso do Eagle** de **Verificação automática**. O cache e as entregas dos painéis não adiam as verificações. Se nenhum dos dois caminhos tiver confirmado a origem recentemente, a linha usa a última observação da rota, sujeita aos prazos de validade.
 - **Operacional** indica uma resposta utilizável ou uma entrega observada. **Parcial** indica cobertura incompleta, conteúdo insuficiente ou uma resposta atendida apenas pelo cache sem confirmação da origem. **Atrasada** indica atraso detectado ou uso de uma cópia antiga. **Falha** indica erro identificado. **A verificar** indica falta de evidência recente ou que a rota não permite atribuir o problema ao provedor.
 - A confirmação do painel indica que os dados chegaram ao componente ou ao fluxo que o abastece. Não verifica pixels, a exatidão financeira dos números nem todos os ativos. Os sinais são agregados por tipo de painel no ambiente, sem identificação da pessoa, do dashboard ou do ativo. Uma falha local em uma aba pode ser sucedida por um sucesso em outra.
 - O catálogo em [catalog.ts](../src/monitor/catalog.ts) mapeia as ligações suportadas. Ele não ativa provedores nem preenche painéis que ainda não têm integração. Watchlist, Screener e Builder dependem das colunas, fórmulas e fontes solicitadas. Campos manuais e listas sem demanda real não comprovam entrega.
+
+### Cores dos painéis
+
+Verde indica entrega confirmada, amarelo indica entrega parcial, laranja indica dados desatualizados e vermelho indica falha. Cinza vazado indica ausência de registro no Monitor. Cinza preenchido indica que existe um sinal sem confirmação atual. Quando o sinal vence, o cartão mostra o prazo de validade e o estado anterior. No Chart de ações e criptomoedas, por exemplo, a confirmação vence após 10 minutos sem novo sinal. Um gráfico pode continuar visível depois disso.
+
+Azul indica atraso previsto durante o mercado aberto, com medição dentro da tolerância da fonte. Se o atraso observado ultrapassar o previsto mais a tolerância, o painel fica laranja. Uma entrega parcial ou uma falha nunca fica azul. Os filtros continuam contando apenas as APIs.
+
+A interface só exibe origem da entrega, integridade e comparação de atrasos quando há evidência específica do painel. O registro atual de entregas contém fonte, painel, estado e horário de observação. Esse horário reflete o processamento em lote. O tempo de resposta da API, o início da vela e o uso de cache pela rota não comprovam o atraso ou a origem dos dados que chegaram ao painel.
 
 ### Calendários e ratings da FMP
 
