@@ -7,6 +7,13 @@ export const isBarChart = (type: ChartType) => type === 'classicHlc' || type ===
 export const isCandleChart = (type: ChartType) => type === 'candlestick' || type === 'hollowCandles' || type === 'heikinAshi';
 export const engineSeriesType = (type: ChartType): SeriesType => type === 'heikinAshi' ? 'candlestick' : type;
 
+export function paintPriceBars(prices: readonly Datum[], layers: readonly (string | undefined)[][]): Datum[] {
+  return prices.map((item, index) => {
+    const color = layers.findLast(colors => colors[index] !== undefined)?.[index];
+    return color === undefined ? item : { ...item, color };
+  });
+}
+
 // Fonte de preço das séries de valor (linha com marcadores, step e colunas), como no Lab.
 function sourceValue(bar: Bar, source?: string) {
   switch (source) {

@@ -12,7 +12,7 @@ import type { LibraryComment, LibraryInstallation, LibraryRepository, LibraryVie
 function publicationOf(p: LocalPublication, actor: string, favorite = false, installed = false): Publication {
   const { draft, source, version, thumbnail } = p.releases[0];
   return {
-    id: p.id, type: p.type, name: draft.name, section: draft.section, draft, source, thumbnail,
+    id: p.id, projectId: p.projectId, type: p.type, name: draft.name, section: draft.section, draft, source, thumbnail,
     author: p.author, authorId: actor, owned: true, protected: draft.protected, version,
     description: draft.description, tags: draft.tags, installs: Number(installed), stars: Number(favorite),
     updates: p.releases.map(r => ({ version: r.version, date: r.date, description: r.note })),

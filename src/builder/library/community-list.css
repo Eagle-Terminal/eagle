@@ -1,5 +1,4 @@
 .el-community.grid-panel {
-  container: community / inline-size;
   min-height: 0;
   background: var(--eb-base);
 }
@@ -14,12 +13,25 @@
 .el-search-icon { position: absolute; left: 13px; pointer-events: none; color: var(--eb-secondary); }
 .el-community-filters {
   display: grid;
-  grid-template-columns: repeat(4, minmax(max-content, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   flex: none;
   gap: 6px;
   padding: 0 7px 5px;
   border-bottom: 1px solid var(--row-line, #1f1f1f);
 }
+.el-community-filters button {
+  height: 25px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+.el-community-filters button:hover,
+.el-community-filters button[aria-pressed=true] { background: var(--gold-dim); }
+.el-community-filters button[aria-pressed=true] { box-shadow: inset 0 -2px var(--gold); }
+.el-community-filters button:focus-visible { outline: 1px solid var(--gold); }
 
 .el-publications { position: relative; container: publications / size; }
 .el-publications .eb-script-row[aria-pressed] {
@@ -65,13 +77,6 @@
   color: var(--gold);
 }
 .el-community .eb-library-note button:hover { background: var(--gold-dim); }
-@container community (420px <= width < 500px) {
-  .el-community-filters { gap: 4px; }
-  .el-community .el-community-filters .el-menu-button { gap: 2px; padding-inline: 4px; }
-}
-@container community (width < 420px) {
-  .el-community-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @container publications (width < 370px) {
   .el-publications .eb-script-row[aria-pressed] {
     grid-template-columns: 27% minmax(0, 1fr) 46px; gap: 6px; padding-inline: 6px;

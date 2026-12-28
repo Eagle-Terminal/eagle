@@ -56,7 +56,7 @@ import type { HistoryInterval, HistorySymbol, HistoryTimeframe } from './history
 import { HistoryTravel } from './historyTravel.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
 import { isIntraday, timeframeCount, timeframeInfo } from './timeframes.ts';
-import { engineSeriesType, isBarChart, isCandleChart, priceData } from './priceSeries.ts';
+import { engineSeriesType, isBarChart, isCandleChart, paintPriceBars, priceData } from './priceSeries.ts';
 import { chartCountdown } from './chartCountdown.ts';
 import { eventMarkers, shownEventKinds, watermarkLines } from './chartInfo.ts';
 import type { ChartCompany, ChartEvent } from './chartInfo.ts';
@@ -573,6 +573,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.technical.delete(id);
     }
     const overlays: StudyOutput[] = [];
+    const coloring: (string | undefined)[][] = [];
     const visibleProfiles: typeof indicators = [];
     const profileReadouts = new Map<string, StudyReadout | undefined>();
     const priceFills: ReturnType<typeof resolveStudyFills> = [];
@@ -598,6 +599,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         [indicator, bars, timeframe, dailyInput(indicator, daily), compared, indicator.kind === 'openingRange' && openingMinutes],
         () => calculateTechnical(indicator, bars, timeframe, daily, undefined, compared, openingMinutes));
       study.readout = output.readout;
+      if (output.barColors) coloring.push(output.barColors);
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
         ...line,
         data: indicator.builder?.overrideColor ? line.data.map(({ value }) => ({ value })) : line.data,
@@ -638,12 +640,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     refreshProfiles(chart.visibleRange());
     current.price?.setMarkers([...eventMarkers(bars, timeframe, events, shownEventKinds(advanced)),
       ...overlays.flatMap(output => output.markers)]);
-    const coloring = overlays.flatMap(output => output.barColors ? [output.barColors] : []);
     if (current.price && (coloring.length || current.hasStudyBarColors)) {
-      const data = prices.map((item, index) => ({
-        ...item, color: coloring.findLast(colors => colors[index] !== undefined)?.[index] ?? item.color,
-      }));
-      current.price.setData(data);
+      current.price.setData(coloring.length ? paintPriceBars(prices, coloring) : prices);
       current.hasStudyBarColors = coloring.length > 0;
     }
     orderStudyPanes(chart, current, indicators);

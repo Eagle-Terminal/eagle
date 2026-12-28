@@ -11,6 +11,7 @@ import { matrixCall, PineMap, PineMatrix, PineObject, type Scalar, type Value } 
 type Slot = { value: Value; type?: string; historyKey?: string };
 type Scope = Map<string, Slot>;
 export type PineResult = {
+  barColors?: (string | undefined)[];
   components?: (PanelData | undefined)[];
   series: (number | null)[][]; colors: (string | undefined)[]; draw: PineDraw;
   plotColors: (string | null | undefined)[][]; fills: { from: number; to: number; colors: (string | null)[] }[];
@@ -97,6 +98,7 @@ export function runPine(plan: Plan, bars: readonly Bar[], market?: Market): Pine
     pos < 0 || (gaps && (pos === frame.confirmed[i - 1] || frame.bars[pos].closeTime! < bars[i].openTime!)) ? missing : values[pos]);
   result.series = result.series.map(column => expand(column, null));
   result.plotColors = result.plotColors.map(column => expand(column, undefined));
+  if (result.barColors) result.barColors = expand(result.barColors, undefined);
   for (const fill of result.fills) fill.colors = expand(fill.colors, null);
   // Vários alertas do período menor podem pertencer à mesma barra do gráfico.
   let chartIndex = 0, kept = 0;
@@ -115,6 +117,7 @@ export function runPine(plan: Plan, bars: readonly Bar[], market?: Market): Pine
 function executePlan(plan: Plan, bars: readonly Bar[], budget: { remaining: number }, market?: Market,
   capture?: { expression: Node; values: Value[] }): PineResult {
   const draw = new PineDraw(plan.limits), ta = new PineTa();
+  let barColors: PineResult['barColors'];
   // The chart supplies snapshots, not ticks. Once coverage reaches the next
   // boundary, the former live bar belongs to confirmed history.
   const last = bars.length - 1;
@@ -515,6 +518,21 @@ function executePlan(plan: Plan, bars: readonly Bar[], budget: { remaining: numb
       if (color) draw.background[index] = color;
       return null;
     }
+    if (name === 'barcolor') {
+      const color = Object.hasOwn(named, 'color') ? named.color : positional[0];
+      if (color !== null && !isColor(color)) fail('Cor inválida em barcolor.');
+      const display = named.display ?? positional[5] ?? 'display.all';
+      if (display !== 'display.all' && display !== 'display.none') fail('Use display.none ou display.all em barcolor.');
+      const offset = integer(named.offset ?? positional[1] ?? 0);
+      const count = integer(named.show_last ?? positional[3] ?? bars.length);
+      if (count < 0) fail('Use show_last não negativo em barcolor.');
+      const target = index + offset;
+      if (color && display !== 'display.none' && index >= bars.length - count && target >= 0 && target < bars.length) {
+        barColors ??= Array(bars.length).fill(undefined);
+        barColors[target] = color;
+      }
+      return null;
+    }
     if (name === 'plotshape') {
       const readArg = (key: string, pos: number, fallback: Value) =>
         Object.hasOwn(named, key) ? named[key] : pos < positional.length ? positional[pos] : fallback;
@@ -857,7 +875,7 @@ function executePlan(plan: Plan, bars: readonly Bar[], budget: { remaining: numb
         return series[i]?.[event.index]?.toString() ?? original;
       });
     }
-    return { series, colors, draw, plotColors, fills, ...(plan.panel && {components}) };
+    return { series, colors, draw, plotColors, fills, barColors, ...(plan.panel && {components}) };
   } catch (e) {
     fail('Linha ' + line + ' · Barra ' + (index + 1) + ' · ' + (e instanceof Error ? e.message : 'Erro no cálculo.'));
   }

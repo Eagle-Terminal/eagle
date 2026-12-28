@@ -153,7 +153,7 @@ test('community covers load only on demand and share preview and row requests', 
   assert.equal(latest()[1].url.searchParams.get('publication_id'), 'in.(' + id + ')');
 });
 
-test('Publish waits for the author’s release index before capturing the dialog version', async t => {
+test('Publish waits for the author’s release index before submitting a revision', async t => {
   const { calls } = await fixture(t);
   setAccountStorageScope('https://test.invalid', actor);
   const ready = Promise.withResolvers<string>();

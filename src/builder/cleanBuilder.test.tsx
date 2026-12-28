@@ -52,6 +52,33 @@ it('opens the actual library empty and offers the path back to the Builder', asy
   assert.deepEqual(readLibrary(serializeLibrary(empty)), empty);
 });
 
+it('lists the three saved project types privately in Public Library without publishing', async () => {
+  const projects = kinds.map(type => newScript(type, [], 'close'));
+  localStorage.setItem(projectKey, JSON.stringify(projects));
+  let opened = false;
+  const { container } = await render(<AppStudio page="public-library" state={initialWorkspace()}
+    commit={unexpected} openBuilder={() => { opened = true; }}/>);
+  for (const project of projects) assert.ok(byLabel('Preview ' + project.name));
+  const filters = byLabel('Filter publications');
+  const buttons = [...filters.querySelectorAll('button')];
+  assert.deepEqual(buttons.map(button => button.textContent), ['Apps', 'Indicators', 'Metrics']);
+  const rows = () => [...container.querySelectorAll('.el-publications .eb-script-row strong')].map(row => row.textContent);
+  for (const [index, button] of buttons.entries()) {
+    await click(button);
+    assert.deepEqual(rows(), [projects[index].name]);
+    assert.equal(button.getAttribute('aria-pressed'), 'true');
+  }
+  await click(buttons[2]);
+  assert.deepEqual(rows(), projects.map(project => project.name));
+  assert.match(container.textContent!, /Private/);
+  assert.equal(localStorage.getItem(libraryKey), null);
+  await click(byLabel('Preview ' + projects[1].name));
+  await click(byLabel('Open in Builder'));
+  assert.equal(opened, true);
+  assert.equal(initialSession().active, projects[1].id);
+  assert.equal(localStorage.getItem(libraryKey), null);
+});
+
 it('has no seeded universe, history or templates and keeps catalog dependencies explicit', () => {
   const data = emptyPanelData();
   assert.deepEqual(data.bars, []);
