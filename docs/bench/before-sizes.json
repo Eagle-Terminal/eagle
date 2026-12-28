@@ -1,0 +1,253 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.8,
+    "busyBefore": 45,
+    "chrome": "headless",
+    "dist": "artifacts/bench-base",
+    "date": "2026-12-25T06:19:10.552Z",
+    "busyAfter": 8,
+    "rounds": 3,
+    "busy": [
+      45,
+      62,
+      70
+    ]
+  },
+  "results": {
+    "load cold p1": {
+      "ms": {
+        "median": 568.7,
+        "all": [
+          553.2,
+          568.7,
+          609.7
+        ]
+      },
+      "scriptMs": {
+        "median": 182.6,
+        "all": [
+          174.3,
+          182.6,
+          217.3
+        ]
+      },
+      "longMs": {
+        "median": 230,
+        "all": [
+          127,
+          230,
+          261
+        ]
+      },
+      "kB": {
+        "median": 1350,
+        "all": [
+          1350,
+          1350,
+          1350
+        ]
+      },
+      "requests": {
+        "median": 12,
+        "all": [
+          12,
+          12,
+          12
+        ]
+      },
+      "nodes": {
+        "median": 4059,
+        "all": [
+          4059,
+          4059,
+          4059
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "load cold p50": {
+      "ms": {
+        "median": 1329.2,
+        "all": [
+          1359.6,
+          1329.2,
+          1224.2
+        ]
+      },
+      "scriptMs": {
+        "median": 498.5,
+        "all": [
+          441.7,
+          516.1,
+          498.5
+        ]
+      },
+      "longMs": {
+        "median": 931,
+        "all": [
+          780,
+          1205,
+          931
+        ]
+      },
+      "kB": {
+        "median": 3405,
+        "all": [
+          3405,
+          3405,
+          3405
+        ]
+      },
+      "requests": {
+        "median": 130,
+        "all": [
+          130,
+          130,
+          130
+        ]
+      },
+      "nodes": {
+        "median": 8760,
+        "all": [
+          8760,
+          8760,
+          8760
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "load warm p1": {
+      "ms": {
+        "median": 514.6,
+        "all": [
+          514.6,
+          523.5,
+          502.7
+        ]
+      },
+      "scriptMs": {
+        "median": 155.6,
+        "all": [
+          168,
+          155.6,
+          143.6
+        ]
+      },
+      "longMs": {
+        "median": 103,
+        "all": [
+          105,
+          103,
+          97
+        ]
+      },
+      "kB": {
+        "median": 6,
+        "all": [
+          6,
+          6,
+          6
+        ]
+      },
+      "requests": {
+        "median": 11,
+        "all": [
+          11,
+          11,
+          11
+        ]
+      },
+      "nodes": {
+        "median": 4059,
+        "all": [
+          4059,
+          4059,
+          4059
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "load warm p50": {
+      "ms": {
+        "median": 1086.4,
+        "all": [
+          1105.4,
+          1086.4,
+          1077.3
+        ]
+      },
+      "scriptMs": {
+        "median": 469.3,
+        "all": [
+          478.3,
+          458.9,
+          469.3
+        ]
+      },
+      "longMs": {
+        "median": 856,
+        "all": [
+          1022,
+          852,
+          856
+        ]
+      },
+      "kB": {
+        "median": 1877,
+        "all": [
+          1877,
+          1877,
+          1877
+        ]
+      },
+      "requests": {
+        "median": 129,
+        "all": [
+          129,
+          129,
+          129
+        ]
+      },
+      "nodes": {
+        "median": 8760,
+        "all": [
+          8760,
+          8760,
+          8760
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

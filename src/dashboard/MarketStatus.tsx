@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  MARKET_PLACES, MARKET_REGIONS, countdown, defaultMarketStatus, marketCalendarGap, marketPlaceOf, marketStatus,
+  MARKET_PLACES, MARKET_REGIONS, countdown, defaultMarketStatus, marketCalendarGap, marketStatus,
 } from './marketHours.ts';
 import type { MarketSession, MarketState, MarketPlace, MarketStatusSettings } from './marketHours.ts';
 
@@ -117,6 +117,3 @@ export function MarketStatusBoard({ settings = defaultMarketStatus }: { settings
     </p>
   </section>;
 }
-
-export const marketStatusPlaces = (settings: MarketStatusSettings = defaultMarketStatus) =>
-  settings.places.map(marketPlaceOf).filter(Boolean);

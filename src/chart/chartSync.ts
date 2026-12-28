@@ -15,17 +15,20 @@ export function validChartSync(value?: ChartSyncSettings) {
 
 export class ChartSyncGroup {
   private readonly charts = new Map<string, Chart>();
+  private readonly followers = new Map<string, () => void>();
   private active?: string;
 
-  add(id: string, chart: Chart, settings?: ChartSyncSettings) {
-    const eachOther = (action: (target: Chart) => void) => {
-      for (const [otherId, other] of this.charts) if (otherId !== id && other.times.length) action(other);
+  /** `moved`: called when another chart of the group moves this one. */
+  add(id: string, chart: Chart, settings?: ChartSyncSettings, moved?: () => void) {
+    const eachOther = (action: (target: Chart, moved?: () => void) => void) => {
+      for (const [otherId, other] of this.charts) if (otherId !== id && other.times.length) action(other, this.followers.get(otherId));
     };
     const endOf = (index: number) => {
       const next = chart.timeAt(index + 1);
       return next === undefined ? chart.timeAt(index) : next - 1;
     };
     this.charts.set(id, chart);
+    if (moved) this.followers.set(id, moved);
     const lead = () => { this.active = id; };
     let press: { x: number; y: number } | undefined;
     const down = (event: PointerEvent) => {
@@ -63,13 +66,17 @@ export class ChartSyncGroup {
     const offRange = chart.on('range', ({ from, to }) => {
       if (this.active !== id) return;
       const start = chart.timeAt(from), end = endOf(to);
-      if (settings?.dateRange && start !== undefined && end !== undefined) eachOther(other => {
+      if (settings?.dateRange && start !== undefined && end !== undefined) eachOther((other, moved) => {
         if (other.viewportLocked) return;
         const first = Math.max(0, other.indexAtTime(start)), last = other.indexAtTime(end);
-        if (last >= 0) other.showRange(first, last);
+        if (last < 0) return;
+        other.showRange(first, last);
+        moved?.();
       });
-      else if (settings?.panZoom) eachOther(other => {
-        if (!other.viewportLocked) other.setViewport(chart.viewport());
+      else if (settings?.panZoom) eachOther((other, moved) => {
+        if (other.viewportLocked) return;
+        other.setViewport(chart.viewport());
+        moved?.();
       });
     });
     chart.el.addEventListener('pointerenter', lead);
@@ -80,6 +87,7 @@ export class ChartSyncGroup {
     chart.el.addEventListener('pointerleave', leave);
     return () => {
       this.charts.delete(id);
+      this.followers.delete(id);
       if (this.active === id) { leave(); this.active = undefined; }
       offCrosshair();
       offRange();

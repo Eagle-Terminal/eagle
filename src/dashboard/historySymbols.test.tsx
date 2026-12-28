@@ -1,7 +1,6 @@
-// Tickers of the history catalog in a saved dashboard, in history-pilot mode. One spelling per asset in the Eagle: BRK.A
-// and BTCUSD are typed, searched, shown and saved as such, and only Alpaca hears BTC/USD. The chart search ranks the exact
-// ticker or alias before its limit of 30 results.
-import '../../test/historyPilotEnv.mjs';
+// Tickers of the history catalog in a saved dashboard. One spelling per asset in the Eagle: BRK.A and BTCUSD are typed,
+// searched, shown and saved as such, and only Alpaca hears BTC/USD. The chart search ranks the exact ticker or alias
+// before its limit of 30 results.
 import { allByLabel, byLabel, click, cleanup, dispatch, key, render, setBox } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';

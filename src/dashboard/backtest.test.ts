@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeOutputs, emptyStats, parseSide, runStrategyOn, strategyStats } from './backtest.ts';
-import type { BacktestTrade } from './backtest.ts';
+import { codeOutputs, parseSide, runStrategyOn } from './backtest.ts';
+import { emptyStats, strategyStats } from './strategyStats.ts';
+import type { BacktestTrade } from './strategyStats.ts';
 import { emptyStrategy } from './strategies.ts';
 import type { Bar } from '../builder/series.ts';
 

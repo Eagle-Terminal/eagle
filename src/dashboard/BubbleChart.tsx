@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { bubbleMetrics, bubblePoints, bubbleRadius, bubbleRange, bubbleSourceGroups, bubbleSources, bubbleTicks, chartSourceSymbols, defaultBubbleSource } from './bubbleChart.ts';
 import type { BubbleChartSettings, BubbleMetric } from './bubbleChart.ts';
 import type { MarketData } from './marketData.ts';
@@ -20,7 +19,7 @@ export function BubbleChart({ data, symbol, selectSymbol, settings, onSettings }
   settings?: BubbleChartSettings;
   onSettings: (settings: BubbleChartSettings) => void;
 }) {
-  const sources = bubbleSources(data, historyPilot);
+  const sources = bubbleSources(data, true);
   const source = sources.find(item => item.key === settings?.source) ?? defaultBubbleSource(sources);
   const values = data.watchMetrics;
   const symbols = chartSourceSymbols(data, source);

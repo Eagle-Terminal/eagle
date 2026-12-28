@@ -75,7 +75,9 @@ function accessRoutes(env) {
     if (env.EAGLE_ACCESS_ENV === 'local' && ![undefined, false, 'localhost', '127.0.0.1', '::1'].includes(server.config.server.host)) {
       throw new Error('Local Eagle development requires a loopback host');
     }
-    const access = createAccessGate(env);
+    // Keep service credentials inside the server middleware, outside Vite's environment and client defines.
+    const access = createAccessGate({ ...env, EAGLE_HISTORY_REMOTE_URL: process.env.EAGLE_HISTORY_REMOTE_URL,
+      EAGLE_HISTORY_TOKEN: process.env.EAGLE_HISTORY_TOKEN });
     server.httpServer?.once('close', () => access.close());
     server.middlewares.use('/api', async (req, res, next) => {
       if (req.url?.split('?', 1)[0] === '/access') return access.handle(req, res);
@@ -124,8 +126,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     if (command !== 'serve' || isPreview || mode !== 'development') throw new Error('Eagle access is required');
     env.EAGLE_ACCESS_ENV = 'local';
   }
-  // A real-data chart is the only mode in every served or built version of Eagle.
-  const define = { 'import.meta.env.EAGLE_HISTORY_PILOT': 'true' };
+  const define = {};
   for (const key of ['VITE_EAGLE_SUPABASE_URL', 'VITE_EAGLE_SUPABASE_PUBLISHABLE_KEY', 'EAGLE_ACCESS_ENV', 'EAGLE_STAGING_PROJECT_REF']) {
     if (env[key] !== undefined) define['import.meta.env.' + key] = JSON.stringify(env[key]);
   }

@@ -77,7 +77,9 @@ export function createCotRoute(fetch = globalThis.fetch) {
     if (selected !== null && !code.test(selected)) return reply(400, { error: 'Invalid CFTC market code' });
     const key = selected ?? '';
     try {
+      const hit = Date.now() < cache.get(key)?.until;
       const body = await cached(key);
+      if (body && !hit) res.monitorFresh=true;
       return body ? reply(200, body) : reply(404, { error: 'No COT reports for this contract' });
     } catch {
       const saved = cache.get(key);

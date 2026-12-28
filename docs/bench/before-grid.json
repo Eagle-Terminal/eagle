@@ -1,0 +1,111 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 2.6,
+    "busyBefore": 72,
+    "chrome": "headless",
+    "dist": "artifacts/bench-base",
+    "date": "2026-12-25T04:52:10.037Z",
+    "busyAfter": 45
+  },
+  "results": {
+    "drag p8": {
+      "frame": {
+        "median": 50,
+        "p95": 150.1,
+        "p99": 183.3,
+        "max": 383.2,
+        "n": 100
+      },
+      "fps": 15.6,
+      "droppedPct": 57,
+      "longTasks": 56,
+      "longMs": 5021,
+      "mainThreadPct": 95.3,
+      "scriptMs": 275,
+      "layoutMs": 100,
+      "gesture": "move"
+    },
+    "resize p8": {
+      "frame": {
+        "median": 16.7,
+        "p95": 31.8,
+        "p99": 50,
+        "max": 101.8,
+        "n": 351
+      },
+      "fps": 55.4,
+      "droppedPct": 5.1,
+      "longTasks": 3,
+      "longMs": 211,
+      "mainThreadPct": 33.9,
+      "scriptMs": 138,
+      "layoutMs": 60,
+      "gesture": "resize"
+    },
+    "drag p25": {
+      "frame": {
+        "median": 49.9,
+        "p95": 166.5,
+        "p99": 200,
+        "max": 250.1,
+        "n": 113
+      },
+      "fps": 16.8,
+      "droppedPct": 54,
+      "longTasks": 51,
+      "longMs": 4321,
+      "mainThreadPct": 96.5,
+      "scriptMs": 461,
+      "layoutMs": 67,
+      "gesture": "move"
+    },
+    "resize p25": {
+      "frame": {
+        "median": 16.7,
+        "p95": 33.3,
+        "p99": 50,
+        "max": 166.6,
+        "n": 328
+      },
+      "fps": 54.4,
+      "droppedPct": 5.5,
+      "longTasks": 2,
+      "longMs": 212,
+      "mainThreadPct": 35.7,
+      "scriptMs": 157,
+      "layoutMs": 79,
+      "gesture": "resize"
+    },
+    "renders drag p25": {
+      "commits": 15,
+      "renders": 21215,
+      "writes": 0,
+      "writtenKB": 0,
+      "persistMs": 0
+    },
+    "renders resize p25": {
+      "commits": 19,
+      "renders": 9179,
+      "writes": 0,
+      "writtenKB": 0,
+      "persistMs": 0
+    },
+    "renders select asset p25": {
+      "commits": 8,
+      "renders": 3096,
+      "writes": 1,
+      "writtenKB": 49,
+      "persistMs": 0.9
+    },
+    "renders open menu p25": {
+      "commits": 1,
+      "renders": 1533,
+      "writes": 0,
+      "writtenKB": 0,
+      "persistMs": 0
+    }
+  }
+}

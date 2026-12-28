@@ -63,6 +63,9 @@ interface Gesture<T> {
   dx: number
   dy: number
   candidate: T[]
+  lastFrame?: number
+  slowFrames: number
+  snapped?: boolean
 }
 
 interface Preview<T> {
@@ -73,6 +76,10 @@ interface Preview<T> {
   /** Destino inválido de um movimento: os vizinhos ficam onde estavam e soltar não muda nada. */
   ghost?: T
 }
+
+/** A última altura visível medida. Trocar de dashboard monta outra grade na mesma janela: começar por outra altura faria
+ *  o navegador calcular o estilo e a posição da página inteira duas vezes. */
+let lastViewportHeight = 0
 
 /**
  * Gestos da grade, sem marcação nem estilo. O contêiner (`containerRef`) deve ficar dentro de um elemento
@@ -86,7 +93,7 @@ export function useGridGestures<T extends GridRect>({
   const gesture = useRef<Gesture<T> | null>(null)
   const scrollFrame = useRef<number | null>(null)
   const pointer = useRef<{ x: number; y: number }>(undefined)
-  const [viewportHeight, setViewportHeight] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(lastViewportHeight)
   const [preview, setPreview] = useState<Preview<T> | null>(null)
   const [placement, setPlacement] = useState<{ id: string; target: T; layout: T[] | null } | null>(null)
   const occupiedRows = gridRows(panels, grid)
@@ -100,9 +107,12 @@ export function useGridGestures<T extends GridRect>({
     if (!viewport) return
     const { paddingTop, paddingBottom } = getComputedStyle(viewport)
     const verticalPadding = (parseFloat(paddingTop) || 0) + (parseFloat(paddingBottom) || 0)
-    setViewportHeight(Math.max(0, viewport.clientHeight - verticalPadding))
+    const measured = Math.max(0, viewport.clientHeight - verticalPadding)
+    // `clientHeight` é arredondado; a altura lembrada vem do observador e pode ter fração.
+    if (Math.abs(lastViewportHeight - measured) >= 1) lastViewportHeight = measured
+    setViewportHeight(lastViewportHeight)
     if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(([entry]) => setViewportHeight(entry.contentRect.height))
+    const observer = new ResizeObserver(([entry]) => setViewportHeight(lastViewportHeight = entry.contentRect.height))
     observer.observe(viewport)
     return () => observer.disconnect()
   }, [])
@@ -144,7 +154,7 @@ export function useGridGestures<T extends GridRect>({
     event.currentTarget.setPointerCapture?.(event.pointerId)
     gesture.current = {
       id, kind, pointerId: event.pointerId, handle: event.currentTarget, layout: panels, candidate: panels,
-      startX: event.clientX - bounds.left, startY: event.clientY - bounds.top, active: false, dx: 0, dy: 0,
+      startX: event.clientX - bounds.left, startY: event.clientY - bounds.top, active: false, dx: 0, dy: 0, slowFrames: 0,
     }
   }
 
@@ -158,8 +168,10 @@ export function useGridGestures<T extends GridRect>({
     const y = clientY - bounds.top - current.startY
     if (!current.active && Math.hypot(x, y) < DRAG_THRESHOLD) return
 
-    let dx = Math.round(x / (bounds.width / grid.columns))
-    let dy = Math.round(y / (rowHeight * dashboardScale(containerRef.current.ownerDocument)))
+    const rawX = current.kind === 'move' || /[ew]/.test(current.kind) ? x / (bounds.width / grid.columns) : 0
+    const rawY = current.kind === 'move' || /[ns]/.test(current.kind) ? y / (rowHeight * dashboardScale(containerRef.current.ownerDocument)) : 0
+    let dx = Math.round(rawX)
+    let dy = Math.round(rawY)
     if (!current.active || dx !== current.dx || dy !== current.dy) {
       let next = applyGesture(current.layout, current.id, current.kind, dx, dy, gestureGrid)
       // Redimensionar além do possível trava no maior tamanho válido entre o último passo e o pedido.
@@ -174,18 +186,38 @@ export function useGridGestures<T extends GridRect>({
       current.dx = dx
       current.dy = dy
       current.candidate = next ?? current.layout
-      const origin = current.layout.find((box) => box.id === current.id)!
-      const ghost = next ? undefined : gestureTarget(origin, 'move', dx, dy, rows, gestureGrid)
-      setPreview({ id: current.id, kind: current.kind, origin, layout: current.candidate, ghost })
+      if (current.kind === 'move' || current.snapped) {
+        const origin = current.layout.find((box) => box.id === current.id)!
+        const ghost = next ? undefined : gestureTarget(origin, 'move', dx, dy, rows, gestureGrid)
+        setPreview({ id: current.id, kind: current.kind, origin, layout: current.candidate, ghost })
+      }
+    }
+    // Only the visual preview may occupy fractions of a cell. Keep the same
+    // constraints for neighbours and the integer candidate for save and undo.
+    if (current.kind !== 'move' && !current.snapped) {
+      const origin = current.layout.find(box => box.id === current.id)!
+      const layout = applyGesture(current.layout, current.id, current.kind, rawX, rawY, gestureGrid) ?? current.candidate
+      setPreview({ id: current.id, kind: current.kind, origin, layout })
     }
   }
 
-  const scrollAtEdge = () => {
+  const scrollAtEdge = (time: number) => {
     scrollFrame.current = null
     const current = gesture.current
     const where = pointer.current
     const scroll = containerRef.current?.parentElement
     if (!current?.active || !where || !scroll) return
+    // Reuse the drag's frame callback. After repeated missed frames use the
+    // ordinary grid for the rest of this gesture. Never defer a pointer event.
+    if (current.kind !== 'move' && !current.snapped) {
+      const gap = time - (current.lastFrame ?? time)
+      current.lastFrame = time
+      current.slowFrames = gap > 25 && gap < 250 ? current.slowFrames + 1 : 0
+      if (current.slowFrames >= 2) {
+        current.snapped = true
+        setPreview(previous => previous && { ...previous, layout: current.candidate })
+      }
+    }
     const { left, right, top, bottom } = scroll.getBoundingClientRect()
     if (where.x < left || where.x > right || where.y < top || where.y > bottom) return
     const x = current.kind === 'move' || /[ew]/.test(current.kind) ? edgeSpeed(where.x, left, right) : 0

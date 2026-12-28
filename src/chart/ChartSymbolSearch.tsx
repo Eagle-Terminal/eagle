@@ -2,11 +2,17 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { searchAssets, type SearchAsset } from '../assetSearch.ts';
 
+import { meter } from '../eagleTimings.ts';
+import { useSearchHead } from './symbolPrefetch.ts';
+import type { HistoryInterval } from './historyUniverse.ts';
+
 const MAX_RESULTS = 30;
 
 export type ChartSearchSymbol = SearchAsset;
 
-export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymbol, onClose }: {
+export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymbol, onClose, current, interval }: {
+  current?: string;
+  interval?: HistoryInterval;
   anchor: HTMLElement;
   query: string;
   setQuery: (query: string) => void;
@@ -20,7 +26,13 @@ export function ChartSymbolSearch({ anchor, query, setQuery, symbols, selectSymb
   const results = useMemo(() => searchAssets(symbols, query, MAX_RESULTS), [query, symbols]);
   const active = Math.min(cursor, results.length - 1);
 
-  function choose(ticker: string) { selectSymbol(ticker); onClose(); }
+  useSearchHead(query, results[active]?.ticker, current, interval);
+
+  function choose(ticker: string) {
+    if (ticker !== current) meter?.begin('search', ticker);
+    selectSymbol(ticker);
+    onClose();
+  }
 
   function moveCursor(delta: number) {
     const next = Math.max(0, Math.min(results.length - 1, active + delta));

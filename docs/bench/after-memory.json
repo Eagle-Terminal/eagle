@@ -1,0 +1,51 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.8,
+    "busyBefore": 74,
+    "chrome": "headless",
+    "dist": "artifacts/bench",
+    "date": "2026-12-25T06:23:22.989Z",
+    "busyAfter": 64,
+    "rounds": 1,
+    "busy": [
+      74
+    ]
+  },
+  "results": {
+    "memory 52 switches": [
+      {
+        "round": 0,
+        "heapMB": 8,
+        "nodes": 2494,
+        "listeners": 469
+      },
+      {
+        "round": 12,
+        "heapMB": 16.7,
+        "nodes": 2495,
+        "listeners": 469
+      },
+      {
+        "round": 24,
+        "heapMB": 17.1,
+        "nodes": 2495,
+        "listeners": 469
+      },
+      {
+        "round": 36,
+        "heapMB": 17.4,
+        "nodes": 2495,
+        "listeners": 469
+      },
+      {
+        "round": 48,
+        "heapMB": 17.8,
+        "nodes": 2495,
+        "listeners": 469
+      }
+    ]
+  }
+}

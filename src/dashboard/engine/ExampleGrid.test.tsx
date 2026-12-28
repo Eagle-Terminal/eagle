@@ -2,6 +2,7 @@ import { byLabel, click, cleanup, key, pointer, render, setBox } from '../../../
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { ExampleGrid, type ExamplePanel } from './ExampleGrid.tsx';
+import { act } from 'react';
 
 // Grade de 1080 px: 30 px por coluna. Sem medir a área visível, o passo vertical é de 28 px.
 const list: ExamplePanel = { id: 'list', title: 'List', x: 0, y: 0, w: 10, h: 36 };
@@ -48,6 +49,21 @@ describe('motor da grade, pelo exemplo', () => {
     assert.equal(onSave.mock.callCount(), 0);
   });
 
+  it('acompanha o ponteiro dentro da célula e grava só a linha inteira ao soltar', async () => {
+    const { grid, onSave } = await setup([list, chart]);
+    const edge = byLabel('Resize Chart s');
+    const height = () => byLabel('Chart', grid).style.height;
+    await pointer(edge, 'pointerdown', 400, 500);
+    for (const delta of [6, 12, 8, 20]) {
+      await pointer(edge, 'pointermove', 400, 500 + delta);
+      assert.equal(height(), (496 + delta) + 'px');
+      assert.equal(onSave.mock.callCount(), 0);
+    }
+    await pointer(edge, 'pointerup', 400, 520);
+    savedOnce(onSave, [list, { ...chart, h: 19 }]);
+    assert.equal(height(), '524px');
+  });
+
   it('redimensionar empurra o vizinho e trava no mínimo dele', async () => {
     const { grid, onSave } = await setup([list, { ...chart, w: 26, h: 36 }]);
     const edge = byLabel('Resize List e');
@@ -58,6 +74,22 @@ describe('motor da grade, pelo exemplo', () => {
     await pointer(edge, 'pointerup', 1050, 400);
     // Com o gráfico no mínimo de 3 colunas, a lista para em 33.
     savedOnce(onSave, [{ ...list, w: 33 }, { ...chart, x: 33, w: 3, h: 36 }]);
+  });
+
+  it('volta à grade após quadros lentos e cancela a prévia sem gravar', async t => {
+    const { grid, onSave } = await setup([list, chart]);
+    let frame: FrameRequestCallback;
+    t.mock.method(window, 'requestAnimationFrame', (cb: FrameRequestCallback) => { frame = cb; return 42; });
+    const edge = byLabel('Resize Chart s');
+    await pointer(edge, 'pointerdown', 400, 500);
+    for (const [i, delta] of [6, 8, 10, 12].entries()) {
+      await pointer(edge, 'pointermove', 400, 500 + delta);
+      await act(async () => frame(i * 35));
+      assert.equal(byLabel('Chart', grid).style.height, (i < 2 ? 496 + delta : 496) + 'px');
+    }
+    await key(edge, 'Escape');
+    await pointer(edge, 'pointerup', 400, 530);
+    assert.equal(onSave.mock.callCount(), 0);
   });
 
   it('redimensionar com o ponteiro fora da área não cancela: soltar lá fora grava no limite da grade', async () => {

@@ -50,7 +50,7 @@ async function fill(label: string, value: string) {
 }
 
 function server(t: TestContext, users: unknown[] = base) {
-  const api = { users, commands: [] as Record<string, unknown>[], signals: [] as AbortSignal[], lists: 0, listStatus: 200, changeStatus: 200 };
+  const api = { users, teams: [] as unknown[], commands: [] as Record<string, unknown>[], signals: [] as AbortSignal[], lists: 0, listStatus: 200, changeStatus: 200 };
   setAccessTokenProvider(async () => 'current-test-account', config);
   t.mock.method(globalThis, 'fetch', async (path: string, init: RequestInit) => {
     assert.equal(path, '/api/access');
@@ -60,7 +60,7 @@ function server(t: TestContext, users: unknown[] = base) {
     const body = JSON.parse(String(init.body));
     if (body.action === 'listAccounts') {
       api.lists++;
-      return Response.json(api.users, { status: api.listStatus });
+      return Response.json(body.includeRecovery ? { users: api.users, teams: api.teams } : api.users, { status: api.listStatus });
     }
     assert.match(body.commandId, /^[0-9a-f-]{36}$/);
     delete body.commandId;
@@ -156,6 +156,23 @@ test('only owners change roles and another owner must be demoted before losing a
   }
 });
 
+test('only an owner may confirm succession from a list of existing eligible members', async t => {
+  const api = server(t);
+  api.teams = [{ id: 'desk', name: 'Research', previousOwnerId: 'revoked', candidates: ['member','suspended','my-account'] }];
+  const admin = await render(page('admin'));
+  assert.doesNotMatch(admin.container.textContent!, /Assign @/);
+  await admin.unmount();
+  await render(page('owner'));
+  assert.doesNotMatch(document.body.textContent!, /Assign @handle_(my-account|suspended)/);
+  await click(button('Assign @handle_member'));
+  assert.equal(api.commands.length, 0);
+  assert.match(document.querySelector('dialog')!.textContent!, /ownership of Research/);
+  api.teams = [];
+  await click(button('Confirm'));
+  assert.deepEqual(api.commands, [{ action: 'recoverTeam', teamId: 'desk', previousOwnerId: 'revoked', targetId: 'member', expectedRev: 4 }]);
+  assert.doesNotMatch(document.body.textContent!, /Team without a manager/);
+});
+
 test('a conflict reloads the list and asks for a review without repeating the change', async t => {
   const api = server(t);
   await render(page('admin'));
@@ -239,8 +256,35 @@ test('Users opens from the profile menu, closes on navigation or demotion and ne
   assert.equal(button('Users', byLabel('Settings')).getAttribute('aria-current'), 'page');
   assert.equal(stored(), before);
 
+  const header = document.querySelector('.site-header');
+  const sidebar = byLabel('Settings');
+  assert.doesNotMatch(document.querySelector('.users-page')!.textContent!, /API Monitor/);
+  const monitor = button('API Monitor', sidebar);
+  assert.equal(button('Users', sidebar).nextElementSibling, monitor);
+  await click(monitor);
+  assert.equal(window.location.pathname, '/admin/monitor');
+  assert.equal(document.title, 'API Monitor · Eagle');
+  assert.equal(document.querySelector('.site-header'), header);
+  assert.equal(stored(), before);
+  assert.equal(visible(), false);
+  assert.equal(byLabel('Settings'), sidebar);
+  assert.equal(monitor.getAttribute('aria-current'), 'page');
+  const activePage = () => byLabel('Main navigation').querySelector('[aria-current="page"]')?.textContent;
+  assert.equal(activePage(), 'API Monitor');
+  assert.ok(document.querySelector('.settings-page > section .eagleMonitor'));
+  await click(button('Users', sidebar));
+  assert.ok(visible());
+  assert.equal(window.location.pathname, '/');
+  assert.equal(activePage(), 'Users');
+  await menu('API Monitor');
+  assert.equal(activePage(), 'API Monitor');
+  assert.equal(document.title, 'API Monitor · Eagle');
+  assert.equal(stored(), before);
+
   await click(byLabel('Main navigation').querySelector('.topnav-item')!);
-  assert.equal(visible(), false, 'returning to the same dashboard closes Users');
+  assert.equal(visible(), false, 'returning to the same dashboard closes admin views');
+  assert.equal(window.location.pathname, '/');
+  assert.equal(document.querySelector('.eagleMonitor'), null);
   await menu('Users');
   await click(button('Profile', byLabel('Settings')));
   assert.equal(visible(), false);
@@ -260,8 +304,8 @@ test('Users opens from the profile menu, closes on navigation or demotion and ne
   await act(async () => become('member'));
   assert.equal(visible(), false);
   await click(byLabel('Profile picture'));
-  assert.equal([...byLabel('Account menu').querySelectorAll('button')].some(item => item.textContent === 'Users'), false);
+  assert.equal([...byLabel('Account menu').querySelectorAll('button')].some(item => ['Users', 'API Monitor'].includes(item.textContent ?? '')), false);
   await act(async () => become('admin'));
   assert.equal(visible(), false, 'regaining the role does not reopen the page');
-  assert.doesNotMatch(stored() + sent.join(), /"settingsSection":"users"/);
+  assert.doesNotMatch(stored() + sent.join(), /"settingsSection":"(users|monitor)"/);
 });

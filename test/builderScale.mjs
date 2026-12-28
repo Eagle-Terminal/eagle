@@ -2,7 +2,6 @@
 // in-memory catalog before the SDK is imported. No HTTP, files or credentials.
 // node --import ./test/register-tsx.mjs test/builderScale.mjs [--full]
 import assert from 'node:assert/strict';
-import './historyPilotEnv.mjs';
 import { HISTORY_CATALOG } from '../src/chart/historyCatalog.ts';
 
 const symbols = Array.from({length: 5000}, (_, i) => 'ZT' + String(i).padStart(5, '0'));

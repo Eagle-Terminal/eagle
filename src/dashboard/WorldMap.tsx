@@ -347,12 +347,13 @@ export function WorldMapBoard({ settings = defaultWorldMap, onSettings, quotes }
        A primeira medida é tirada na hora, senão a caixa abre em branco por um quadro. */
     const element = canvas.current;
     if (!element) return;
+    let known = { width: 0, height: 0 };
     const read = () => {
-      setSize(current => {
-        const width = Math.round(element.clientWidth);
-        const height = Math.round(element.clientHeight);
-        return current.width === width && current.height === height ? current : { width, height };
-      });
+      const next = { width: Math.round(element.clientWidth), height: Math.round(element.clientHeight) };
+      // O observador avisa também do tamanho que já foi medido e desenhado aqui.
+      if (known.width === next.width && known.height === next.height) return;
+      known = next;
+      setSize(next);
       /* Redesenha na hora, sem esperar o React: o tamanho novo já está no elemento. */
       paintNow.current();
     };

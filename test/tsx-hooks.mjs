@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { transformWithOxc } from 'vite';
 
 // Vite replaces import.meta.env at build time. Under `node --test` a test may set the same flags on
-// globalThis.__EAGLE_TEST_ENV__ before the modules load (test/historyPilotEnv.mjs); without it the flags stay unset.
+// globalThis.__EAGLE_TEST_ENV__ before the modules load; without it the flags stay unset.
 const ENV = /import\.meta\.env\b/g;
 
 export async function load(url, context, nextLoad) {

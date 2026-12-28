@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { act } from 'react';
-import '../../test/historyPilotEnv.mjs';
 import { cleanup, click, render } from '../../test/render.mjs';
 import { setAccessTokenProvider } from '../eagleFetch.ts';
 import type { Delivery } from '../monitor/catalog.ts';
@@ -20,6 +19,7 @@ type Answer = Response | Promise<Response>;
 let answers: Record<string, () => Answer>;
 let sent: Delivery[];
 let flush: () => void;
+let renews: boolean;
 const originalFetch = globalThis.fetch;
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const day = (days: number) => ago(days).slice(0, 10);
@@ -30,6 +30,7 @@ const pending = () => new Promise<Response>(() => {});
 beforeEach(() => {
   setAccessTokenProvider(async () => 'current');
   answers = {};
+  renews = true;
   sent = [];
   globalThis.fetch = (async (input: string) => {
     if (!answers[input]) throw new Error('Unexpected request ' + input);
@@ -58,6 +59,8 @@ async function reported() {
   return Object.fromEntries(sent.map(event => [event.source + ':' + event.panel, event.state]));
 }
 async function show(element: React.ReactElement) {
+  // Each case is a separate visit. Within one session a recent answer would be reused instead of asked for again.
+  if (renews) setAccessTokenProvider(async () => 'current');
   const view = await render(element);
   const found = await reported();
   await view.unmount();
@@ -160,6 +163,7 @@ test('the economic calendar tells FMP from its BEA fallback', async () => {
 });
 
 test('COT is judged by the report asked for, never by the catalog', async () => {
+  renews = false;
   let retry: (() => void) | undefined;
   function Panel({ ids, enabled = true }: { ids: string[]; enabled?: boolean }) {
     retry = useCotMarkets(enabled, ids).retry;
@@ -248,6 +252,7 @@ test('refusals and session changes are not reported, and the panels keep their h
 });
 
 test('a session that ends leaves the other feeds unreported, and Fear & Greed still tries the public index', async () => {
+  renews = false;
   const open = 'https://feargreedflow.com/api/fear-greed';
   for (const provider of [null, async () => null]) {
     setAccessTokenProvider(provider);

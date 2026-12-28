@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  AAII_AVERAGE, AAII_SMOOTH, aaiiAgainstAverage, aaiiSmoothed, aaiiSpread, aaiiStats, aaiiValue, aaiiWeekChange,
+  AAII_AVERAGE, AAII_SMOOTH, aaiiAgainstAverage, aaiiSmoothed, aaiiStats, aaiiValue, aaiiWeekChange,
 } from './aaiiSentiment.ts';
 import type { AaiiSurvey } from './aaiiSentiment.ts';
 

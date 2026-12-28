@@ -1,17 +1,12 @@
 import { useState } from 'react';
 import { calendarUTC, easternCalendarDate } from './calendarDates.ts';
 import { journalCalendar, journalMonth } from './journalView.ts';
+import type { JournalOverviewKind } from './journalView.ts';
 import type { MarketHistory } from './marketHistory.ts';
 import type { JournalTrade } from './journalTrades.ts';
 import { journalSummary } from './journalAnalytics.ts';
 import { JournalChart } from './JournalChart.tsx';
 import { journalDateLabel, journalPrices } from './journalLibrary.ts';
-
-export const journalOverviewKinds = ['journal-exposure', 'journal-open-risk', 'journal-recent-trades', 'journal-performance', 'journal-pnl-curve', 'journal-calendar'] as const;
-export type JournalOverviewKind = typeof journalOverviewKinds[number];
-export function isJournalOverview(kind: string): kind is JournalOverviewKind {
-  return journalOverviewKinds.some(item => item === kind);
-}
 
 export const journalCurrency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 const rate = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });

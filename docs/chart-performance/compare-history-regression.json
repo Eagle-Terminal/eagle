@@ -1,0 +1,5612 @@
+{
+ "base": "326fe4e",
+ "rounds": 3,
+ "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+ "browser": "Chrome/158.0.8127.109",
+ "viewport": "1920x1080@1",
+ "latencyMs": 120,
+ "data": "synthetic (market.mjs)",
+ "consoleErrors": 0,
+ "rows": {
+  "open-steps.bundle": {
+   "before": 2.062682,
+   "after": 2.06699,
+   "runs": [
+    [
+     2.062682,
+     2.062682,
+     2.062682
+    ],
+    [
+     2.06699,
+     2.06699,
+     2.06699
+    ]
+   ]
+  },
+  "open-steps.bootMs": {
+   "before": 20.200000047683716,
+   "after": 23.600000143051147,
+   "runs": [
+    [
+     25.700000047683716,
+     20,
+     20.200000047683716
+    ],
+    [
+     24.59999990463257,
+     23.600000143051147,
+     22
+    ]
+   ]
+  },
+  "open-steps.renderMs": {
+   "before": 203.5,
+   "after": 248.59999990463257,
+   "runs": [
+    [
+     249.90000009536743,
+     201.79999995231628,
+     203.5
+    ],
+    [
+     248.59999990463257,
+     250.60000014305115,
+     201.20000004768372
+    ]
+   ]
+  },
+  "open-steps.historyAsked": {
+   "before": 244.90000009536743,
+   "after": 294.09999990463257,
+   "runs": [
+    [
+     294.09999990463257,
+     244.90000009536743,
+     243.70000004768372
+    ],
+    [
+     294.09999990463257,
+     296.10000014305115,
+     242.39999985694885
+    ]
+   ]
+  },
+  "open-steps.historyIn": {
+   "before": 376,
+   "after": 425,
+   "runs": [
+    [
+     417.7000000476837,
+     376,
+     374.40000009536743
+    ],
+    [
+     425,
+     426,
+     367.09999990463257
+    ]
+   ]
+  },
+  "open-steps.candles": {
+   "before": 395,
+   "after": 443.40000009536743,
+   "runs": [
+    [
+     426.7000000476837,
+     395,
+     394.30000019073486
+    ],
+    [
+     444.2999999523163,
+     443.40000009536743,
+     386.7999999523163
+    ]
+   ]
+  },
+  "open.browserStart": {
+   "before": 855.1,
+   "after": 866.6,
+   "runs": [
+    [
+     1071.9,
+     835.5,
+     855.1
+    ],
+    [
+     866.6,
+     954.2,
+     859.2
+    ]
+   ]
+  },
+  "open.firstCandles.n": {
+   "before": 12,
+   "after": 12,
+   "runs": [
+    [
+     12,
+     12,
+     12
+    ],
+    [
+     12,
+     12,
+     12
+    ]
+   ]
+  },
+  "open.firstCandles.median": {
+   "before": 395,
+   "after": 438.4,
+   "runs": [
+    [
+     444.2,
+     395,
+     394.5
+    ],
+    [
+     444.3,
+     438.4,
+     394.6
+    ]
+   ]
+  },
+  "open.firstCandles.p95": {
+   "before": 438.1,
+   "after": 468.7,
+   "runs": [
+    [
+     525.7,
+     417.2,
+     438.1
+    ],
+    [
+     512.9,
+     468.7,
+     448.9
+    ]
+   ]
+  },
+  "open.firstCandles.max": {
+   "before": 438.1,
+   "after": 468.7,
+   "runs": [
+    [
+     525.7,
+     417.2,
+     438.1
+    ],
+    [
+     512.9,
+     468.7,
+     448.9
+    ]
+   ]
+  },
+  "open.requests": {
+   "before": 2,
+   "after": 2,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "switch-100-new.time.n": {
+   "before": 99,
+   "after": 99,
+   "runs": [
+    [
+     99,
+     99,
+     99
+    ],
+    [
+     99,
+     99,
+     99
+    ]
+   ]
+  },
+  "switch-100-new.time.median": {
+   "before": 7.8,
+   "after": 7.5,
+   "runs": [
+    [
+     7.8,
+     7.9,
+     7.6
+    ],
+    [
+     7.4,
+     7.5,
+     7.5
+    ]
+   ]
+  },
+  "switch-100-new.time.p95": {
+   "before": 18.8,
+   "after": 18.6,
+   "runs": [
+    [
+     19,
+     18.8,
+     14.3
+    ],
+    [
+     19.5,
+     18.6,
+     14.5
+    ]
+   ]
+  },
+  "switch-100-new.time.max": {
+   "before": 23.4,
+   "after": 21.7,
+   "runs": [
+    [
+     23.4,
+     34.5,
+     19.6
+    ],
+    [
+     21.7,
+     23.4,
+     18.6
+    ]
+   ]
+  },
+  "switch-100-new.cpuPerSwitch": {
+   "before": 18.18,
+   "after": 17.91,
+   "runs": [
+    [
+     18.72,
+     18.18,
+     16.93
+    ],
+    [
+     17.93,
+     17.91,
+     17.02
+    ]
+   ]
+  },
+  "switch-100-new.commitsPerSwitch": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "switch-100-new.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "switch-100-new.requests": {
+   "before": 98,
+   "after": 98,
+   "runs": [
+    [
+     98,
+     98,
+     98
+    ],
+    [
+     98,
+     98,
+     98
+    ]
+   ]
+  },
+  "switch-100-new.peakConcurrency": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "switch-40-cached.time.n": {
+   "before": 40,
+   "after": 40,
+   "runs": [
+    [
+     40,
+     40,
+     40
+    ],
+    [
+     40,
+     40,
+     40
+    ]
+   ]
+  },
+  "switch-40-cached.time.median": {
+   "before": 6.2,
+   "after": 6.3,
+   "runs": [
+    [
+     6.1,
+     6.2,
+     6.4
+    ],
+    [
+     6.3,
+     6.1,
+     6.4
+    ]
+   ]
+  },
+  "switch-40-cached.time.p95": {
+   "before": 7.3,
+   "after": 7.2,
+   "runs": [
+    [
+     6.8,
+     7.3,
+     8.7
+    ],
+    [
+     7.2,
+     7,
+     7.5
+    ]
+   ]
+  },
+  "switch-40-cached.time.max": {
+   "before": 7.5,
+   "after": 8.1,
+   "runs": [
+    [
+     7,
+     7.5,
+     8.7
+    ],
+    [
+     7.3,
+     8.5,
+     8.1
+    ]
+   ]
+  },
+  "switch-40-cached.cpuPerSwitch": {
+   "before": 11.8,
+   "after": 11.98,
+   "runs": [
+    [
+     11.39,
+     11.8,
+     12.1
+    ],
+    [
+     12.08,
+     11.41,
+     11.98
+    ]
+   ]
+  },
+  "switch-40-cached.commitsPerSwitch": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "switch-40-cached.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "switch-40-cached.requests": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "memory-after-switches.start.heapMiB": {
+   "before": 7.23,
+   "after": 7.25,
+   "runs": [
+    [
+     7.23,
+     7.23,
+     7.23
+    ],
+    [
+     7.25,
+     7.27,
+     7.25
+    ]
+   ]
+  },
+  "memory-after-switches.start.nodes": {
+   "before": 2424,
+   "after": 2425,
+   "runs": [
+    [
+     2424,
+     2424,
+     2424
+    ],
+    [
+     2425,
+     2425,
+     2425
+    ]
+   ]
+  },
+  "memory-after-switches.start.listeners": {
+   "before": 749,
+   "after": 749,
+   "runs": [
+    [
+     749,
+     749,
+     749
+    ],
+    [
+     749,
+     749,
+     749
+    ]
+   ]
+  },
+  "memory-after-switches.end.heapMiB": {
+   "before": 14.27,
+   "after": 14.29,
+   "runs": [
+    [
+     14.27,
+     14.27,
+     14.27
+    ],
+    [
+     14.29,
+     14.29,
+     14.29
+    ]
+   ]
+  },
+  "memory-after-switches.end.nodes": {
+   "before": 2424,
+   "after": 2425,
+   "runs": [
+    [
+     2424,
+     2424,
+     2424
+    ],
+    [
+     2425,
+     2425,
+     2425
+    ]
+   ]
+  },
+  "memory-after-switches.end.listeners": {
+   "before": 749,
+   "after": 749,
+   "runs": [
+    [
+     749,
+     749,
+     749
+    ],
+    [
+     749,
+     749,
+     749
+    ]
+   ]
+  },
+  "memory-after-switches.cache.series": {
+   "before": 60,
+   "after": 60,
+   "runs": [
+    [
+     60,
+     60,
+     60
+    ],
+    [
+     60,
+     60,
+     60
+    ]
+   ]
+  },
+  "memory-after-switches.cache.bars": {
+   "before": 45000,
+   "after": 45000,
+   "runs": [
+    [
+     45000,
+     45000,
+     45000
+    ],
+    [
+     45000,
+     45000,
+     45000
+    ]
+   ]
+  },
+  "memory-after-switches.cache.evictions": {
+   "before": 40,
+   "after": 40,
+   "runs": [
+    [
+     40,
+     40,
+     40
+    ],
+    [
+     40,
+     40,
+     40
+    ]
+   ]
+  },
+  "keys-held-1chart.afterLastKey": {
+   "before": 105.9,
+   "after": 0.2,
+   "runs": [
+    [
+     119.5,
+     105.9,
+     0.2
+    ],
+    [
+     0.3,
+     0.2,
+     0.2
+    ]
+   ]
+  },
+  "keys-held-1chart.frame.n": {
+   "before": 80,
+   "after": 63,
+   "runs": [
+    [
+     80,
+     83,
+     63
+    ],
+    [
+     61,
+     63,
+     63
+    ]
+   ]
+  },
+  "keys-held-1chart.frame.median": {
+   "before": 0.3,
+   "after": 0.9,
+   "runs": [
+    [
+     0.3,
+     0.3,
+     0.8
+    ],
+    [
+     1,
+     0.8,
+     0.9
+    ]
+   ]
+  },
+  "keys-held-1chart.frame.p95": {
+   "before": 1.1,
+   "after": 1.8,
+   "runs": [
+    [
+     0.7,
+     1.1,
+     1.8
+    ],
+    [
+     2.2,
+     1.8,
+     1.7
+    ]
+   ]
+  },
+  "keys-held-1chart.frame.max": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     2.4,
+     3,
+     3.7
+    ],
+    [
+     3,
+     3.5,
+     2.2
+    ]
+   ]
+  },
+  "keys-held-1chart.cpuPerSwitch": {
+   "before": 14.15,
+   "after": 17.43,
+   "runs": [
+    [
+     13.97,
+     14.15,
+     17.74
+    ],
+    [
+     19.5,
+     17.43,
+     17.2
+    ]
+   ]
+  },
+  "keys-held-1chart.requests": {
+   "before": 61,
+   "after": 64,
+   "runs": [
+    [
+     61,
+     61,
+     64
+    ],
+    [
+     64,
+     64,
+     64
+    ]
+   ]
+  },
+  "keys-held-1chart.mismatches": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "keys-held-4chart.afterLastKey": {
+   "before": 0.2,
+   "after": 0.5,
+   "runs": [
+    [
+     0.1,
+     0.2,
+     109.8
+    ],
+    [
+     0.5,
+     0.4,
+     127
+    ]
+   ]
+  },
+  "keys-held-4chart.frame.n": {
+   "before": 248,
+   "after": 256,
+   "runs": [
+    [
+     248,
+     240,
+     352
+    ],
+    [
+     248,
+     256,
+     340
+    ]
+   ]
+  },
+  "keys-held-4chart.frame.median": {
+   "before": 0.5,
+   "after": 0.4,
+   "runs": [
+    [
+     0.5,
+     0.5,
+     0.1
+    ],
+    [
+     0.5,
+     0.4,
+     0.1
+    ]
+   ]
+  },
+  "keys-held-4chart.frame.p95": {
+   "before": 0.8,
+   "after": 0.8,
+   "runs": [
+    [
+     0.8,
+     0.8,
+     0.4
+    ],
+    [
+     0.9,
+     0.8,
+     0.4
+    ]
+   ]
+  },
+  "keys-held-4chart.frame.p99": {
+   "before": 1.1,
+   "after": 1.2,
+   "runs": [
+    [
+     1.1,
+     1.1,
+     0.9
+    ],
+    [
+     1.5,
+     1.2,
+     0.9
+    ]
+   ]
+  },
+  "keys-held-4chart.frame.max": {
+   "before": 2.1,
+   "after": 2,
+   "runs": [
+    [
+     2.1,
+     4,
+     1.5
+    ],
+    [
+     3.2,
+     2,
+     1.6
+    ]
+   ]
+  },
+  "keys-held-4chart.cpuPerSwitch": {
+   "before": 25.22,
+   "after": 23.76,
+   "runs": [
+    [
+     25.57,
+     25.22,
+     17.95
+    ],
+    [
+     26.51,
+     23.76,
+     17.94
+    ]
+   ]
+  },
+  "keys-held-4chart.requests": {
+   "before": 64,
+   "after": 64,
+   "runs": [
+    [
+     65,
+     64,
+     61
+    ],
+    [
+     64,
+     64,
+     61
+    ]
+   ]
+  },
+  "keys-held-4chart.mismatches": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "timeframe-pointer-250ms.first.1W": {
+   "before": 15.9,
+   "after": 15.9,
+   "runs": [
+    [
+     14.4,
+     15.9,
+     15.9
+    ],
+    [
+     15.9,
+     12.7,
+     16.3
+    ]
+   ]
+  },
+  "timeframe-pointer-250ms.first.1M": {
+   "before": 10.6,
+   "after": 10.6,
+   "runs": [
+    [
+     10.6,
+     10.4,
+     10.6
+    ],
+    [
+     10.6,
+     10.4,
+     11.1
+    ]
+   ]
+  },
+  "timeframe-pointer-250ms.first.1h": {
+   "before": 79.7,
+   "after": 79.1,
+   "runs": [
+    [
+     81,
+     77.5,
+     79.7
+    ],
+    [
+     70.6,
+     79.1,
+     79.1
+    ]
+   ]
+  },
+  "timeframe-pointer-250ms.first.5m": {
+   "before": 9,
+   "after": 8.2,
+   "runs": [
+    [
+     9,
+     9,
+     12.3
+    ],
+    [
+     7.8,
+     8.2,
+     8.3
+    ]
+   ]
+  },
+  "timeframe-pointer-250ms.first.1D": {
+   "before": 12.9,
+   "after": 12.6,
+   "runs": [
+    [
+     12.2,
+     12.9,
+     13.7
+    ],
+    [
+     14,
+     12.6,
+     11.9
+    ]
+   ]
+  },
+  "timeframe-pointer-250ms.requests": {
+   "before": 9,
+   "after": 9,
+   "runs": [
+    [
+     9,
+     9,
+     9
+    ],
+    [
+     9,
+     9,
+     9
+    ]
+   ]
+  },
+  "timeframe.first.1W": {
+   "before": 15.9,
+   "after": 15.5,
+   "runs": [
+    [
+     15.9,
+     15.4,
+     15.9
+    ],
+    [
+     18.1,
+     14.9,
+     15.5
+    ]
+   ]
+  },
+  "timeframe.first.1M": {
+   "before": 12.4,
+   "after": 22.3,
+   "runs": [
+    [
+     12.4,
+     11.9,
+     24.1
+    ],
+    [
+     23.1,
+     11.3,
+     22.3
+    ]
+   ]
+  },
+  "timeframe.first.1h": {
+   "before": 276.8,
+   "after": 279.3,
+   "runs": [
+    [
+     276.8,
+     281,
+     270
+    ],
+    [
+     282.6,
+     279.3,
+     264.4
+    ]
+   ]
+  },
+  "timeframe.first.5m": {
+   "before": 157.5,
+   "after": 150.2,
+   "runs": [
+    [
+     158,
+     157.5,
+     150.3
+    ],
+    [
+     159,
+     150.2,
+     150
+    ]
+   ]
+  },
+  "timeframe.first.1D": {
+   "before": 12.4,
+   "after": 12.5,
+   "runs": [
+    [
+     12.6,
+     12,
+     12.4
+    ],
+    [
+     15,
+     12.5,
+     12.4
+    ]
+   ]
+  },
+  "timeframe.cached.n": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "timeframe.cached.median": {
+   "before": 7.6,
+   "after": 7.4,
+   "runs": [
+    [
+     7.6,
+     7.6,
+     6.8
+    ],
+    [
+     7.2,
+     7.7,
+     7.4
+    ]
+   ]
+  },
+  "timeframe.cached.p95": {
+   "before": 11.3,
+   "after": 11.9,
+   "runs": [
+    [
+     11.3,
+     11.3,
+     10.8
+    ],
+    [
+     12.4,
+     11.9,
+     11.8
+    ]
+   ]
+  },
+  "timeframe.cached.max": {
+   "before": 12.6,
+   "after": 12.5,
+   "runs": [
+    [
+     12.6,
+     13.5,
+     10.9
+    ],
+    [
+     14.8,
+     12.5,
+     12.4
+    ]
+   ]
+  },
+  "timeframe.cachedBy.1W": {
+   "before": 7.5,
+   "after": 7,
+   "runs": [
+    [
+     7.5,
+     7.7,
+     6.7
+    ],
+    [
+     7,
+     9.1,
+     6.7
+    ]
+   ]
+  },
+  "timeframe.cachedBy.1M": {
+   "before": 7.4,
+   "after": 7.4,
+   "runs": [
+    [
+     7.6,
+     7.4,
+     6.8
+    ],
+    [
+     6.7,
+     7.4,
+     7.4
+    ]
+   ]
+  },
+  "timeframe.cachedBy.1h": {
+   "before": 6.1,
+   "after": 6.2,
+   "runs": [
+    [
+     6.3,
+     6.1,
+     5.8
+    ],
+    [
+     6.5,
+     6.2,
+     5.9
+    ]
+   ]
+  },
+  "timeframe.cachedBy.5m": {
+   "before": 6.1,
+   "after": 6.3,
+   "runs": [
+    [
+     7.8,
+     6,
+     6.1
+    ],
+    [
+     6.3,
+     6.8,
+     6.3
+    ]
+   ]
+  },
+  "timeframe.cachedBy.1D": {
+   "before": 7.7,
+   "after": 7.9,
+   "runs": [
+    [
+     8,
+     7.7,
+     7.3
+    ],
+    [
+     7.4,
+     8.5,
+     7.9
+    ]
+   ]
+  },
+  "timeframe.cpuPerSwitch": {
+   "before": 12.71,
+   "after": 12.15,
+   "runs": [
+    [
+     12.71,
+     12.77,
+     10.8
+    ],
+    [
+     12.1,
+     12.52,
+     12.15
+    ]
+   ]
+  },
+  "timeframe.requests": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-5ind.work.n": {
+   "before": 86,
+   "after": 87,
+   "runs": [
+    [
+     86,
+     87,
+     86
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-5ind.work.median": {
+   "before": 0.5,
+   "after": 0.6,
+   "runs": [
+    [
+     0.5,
+     0.6,
+     0.5
+    ],
+    [
+     0.6,
+     0.6,
+     0.5
+    ]
+   ]
+  },
+  "crosshair-5ind.work.p95": {
+   "before": 1.6,
+   "after": 1.7,
+   "runs": [
+    [
+     1.6,
+     1.7,
+     1.4
+    ],
+    [
+     1.7,
+     1.5,
+     1.8
+    ]
+   ]
+  },
+  "crosshair-5ind.work.max": {
+   "before": 2.3,
+   "after": 2.1,
+   "runs": [
+    [
+     2.3,
+     2.4,
+     2.3
+    ],
+    [
+     2.1,
+     2.1,
+     2.3
+    ]
+   ]
+  },
+  "crosshair-5ind.response.n": {
+   "before": 86,
+   "after": 87,
+   "runs": [
+    [
+     86,
+     87,
+     86
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-5ind.response.median": {
+   "before": 13.7,
+   "after": 13.7,
+   "runs": [
+    [
+     13.6,
+     13.7,
+     13.8
+    ],
+    [
+     13.7,
+     13.7,
+     13.8
+    ]
+   ]
+  },
+  "crosshair-5ind.response.p95": {
+   "before": 15.2,
+   "after": 14.8,
+   "runs": [
+    [
+     15.1,
+     15.2,
+     15.7
+    ],
+    [
+     14.8,
+     14.7,
+     14.9
+    ]
+   ]
+  },
+  "crosshair-5ind.response.max": {
+   "before": 16.8,
+   "after": 15.8,
+   "runs": [
+    [
+     15.5,
+     16.8,
+     17.3
+    ],
+    [
+     15.8,
+     15.3,
+     16.1
+    ]
+   ]
+  },
+  "crosshair-5ind.frame.n": {
+   "before": 86,
+   "after": 87,
+   "runs": [
+    [
+     86,
+     87,
+     86
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-5ind.frame.median": {
+   "before": 0.3,
+   "after": 0.3,
+   "runs": [
+    [
+     0.2,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ]
+  },
+  "crosshair-5ind.frame.p95": {
+   "before": 1.3,
+   "after": 1.3,
+   "runs": [
+    [
+     1.3,
+     1.4,
+     1
+    ],
+    [
+     1.3,
+     1.3,
+     1.4
+    ]
+   ]
+  },
+  "crosshair-5ind.frame.max": {
+   "before": 2,
+   "after": 1.9,
+   "runs": [
+    [
+     2,
+     2.2,
+     1.9
+    ],
+    [
+     1.9,
+     1.7,
+     1.9
+    ]
+   ]
+  },
+  "crosshair-5ind.gap.n": {
+   "before": 90,
+   "after": 90,
+   "runs": [
+    [
+     90,
+     90,
+     90
+    ],
+    [
+     90,
+     90,
+     91
+    ]
+   ]
+  },
+  "crosshair-5ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "crosshair-5ind.gap.p95": {
+   "before": 16.9,
+   "after": 16.9,
+   "runs": [
+    [
+     16.8,
+     16.9,
+     17.1
+    ],
+    [
+     16.8,
+     17,
+     16.9
+    ]
+   ]
+  },
+  "crosshair-5ind.gap.max": {
+   "before": 17.3,
+   "after": 17.3,
+   "runs": [
+    [
+     17.3,
+     17.3,
+     17.4
+    ],
+    [
+     17.3,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "crosshair-5ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-5ind.cpuPerFrame": {
+   "before": 3.66,
+   "after": 3.82,
+   "runs": [
+    [
+     3.66,
+     3.87,
+     3.56
+    ],
+    [
+     3.81,
+     4.21,
+     3.82
+    ]
+   ]
+  },
+  "crosshair-5ind.scriptPerFrame": {
+   "before": 1.01,
+   "after": 1.09,
+   "runs": [
+    [
+     0.96,
+     1.08,
+     1.01
+    ],
+    [
+     1.09,
+     1.05,
+     1.09
+    ]
+   ]
+  },
+  "crosshair-5ind.stylePerFrame": {
+   "before": 0.21,
+   "after": 0.22,
+   "runs": [
+    [
+     0.2,
+     0.21,
+     0.21
+    ],
+    [
+     0.21,
+     0.22,
+     0.22
+    ]
+   ]
+  },
+  "crosshair-5ind.commits": {
+   "before": 86,
+   "after": 87,
+   "runs": [
+    [
+     86,
+     86,
+     85
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-5ind.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-5ind.clears.crosshair:full": {
+   "before": 86,
+   "after": 87,
+   "runs": [
+    [
+     86,
+     87,
+     86
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-5ind.clears.series:full": {
+   "before": 12,
+   "after": 15,
+   "runs": [
+    [
+     11,
+     13,
+     12
+    ],
+    [
+     16,
+     10,
+     15
+    ]
+   ]
+  },
+  "pan-5ind.work.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     88,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-5ind.work.median": {
+   "before": 1.4,
+   "after": 1.4,
+   "runs": [
+    [
+     1.4,
+     1.3,
+     1.4
+    ],
+    [
+     1.5,
+     1.4,
+     1.3
+    ]
+   ]
+  },
+  "pan-5ind.work.p95": {
+   "before": 1.9,
+   "after": 2,
+   "runs": [
+    [
+     1.8,
+     2,
+     1.9
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "pan-5ind.work.max": {
+   "before": 2.8,
+   "after": 3.2,
+   "runs": [
+    [
+     2.8,
+     2.6,
+     2.8
+    ],
+    [
+     3.4,
+     3.2,
+     2.9
+    ]
+   ]
+  },
+  "pan-5ind.response.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     88,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-5ind.response.median": {
+   "before": 15.4,
+   "after": 15.6,
+   "runs": [
+    [
+     15.4,
+     15.4,
+     15.5
+    ],
+    [
+     15.4,
+     15.6,
+     15.6
+    ]
+   ]
+  },
+  "pan-5ind.response.p95": {
+   "before": 16.3,
+   "after": 16.3,
+   "runs": [
+    [
+     16.3,
+     16.3,
+     16.3
+    ],
+    [
+     16.3,
+     16.2,
+     16.4
+    ]
+   ]
+  },
+  "pan-5ind.response.max": {
+   "before": 16.5,
+   "after": 16.9,
+   "runs": [
+    [
+     16.5,
+     16.5,
+     17.1
+    ],
+    [
+     16.7,
+     17.2,
+     16.9
+    ]
+   ]
+  },
+  "pan-5ind.frame.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     88,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-5ind.frame.median": {
+   "before": 1,
+   "after": 1,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  "pan-5ind.frame.p95": {
+   "before": 1.4,
+   "after": 1.4,
+   "runs": [
+    [
+     1.4,
+     1.8,
+     1.4
+    ],
+    [
+     1.4,
+     1.4,
+     1.6
+    ]
+   ]
+  },
+  "pan-5ind.frame.max": {
+   "before": 2.4,
+   "after": 2.6,
+   "runs": [
+    [
+     2.5,
+     2.4,
+     2.4
+    ],
+    [
+     2.8,
+     2.6,
+     2.2
+    ]
+   ]
+  },
+  "pan-5ind.gap.n": {
+   "before": 90,
+   "after": 90,
+   "runs": [
+    [
+     90,
+     91,
+     90
+    ],
+    [
+     90,
+     90,
+     90
+    ]
+   ]
+  },
+  "pan-5ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "pan-5ind.gap.p95": {
+   "before": 16.9,
+   "after": 16.9,
+   "runs": [
+    [
+     17.1,
+     16.8,
+     16.9
+    ],
+    [
+     16.9,
+     17,
+     16.8
+    ]
+   ]
+  },
+  "pan-5ind.gap.max": {
+   "before": 17.3,
+   "after": 17.2,
+   "runs": [
+    [
+     17.3,
+     17,
+     17.3
+    ],
+    [
+     17.2,
+     17.3,
+     17
+    ]
+   ]
+  },
+  "pan-5ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-5ind.cpuPerFrame": {
+   "before": 2.48,
+   "after": 2.52,
+   "runs": [
+    [
+     2.48,
+     2.55,
+     2.47
+    ],
+    [
+     2.56,
+     2.46,
+     2.52
+    ]
+   ]
+  },
+  "pan-5ind.scriptPerFrame": {
+   "before": 1.41,
+   "after": 1.42,
+   "runs": [
+    [
+     1.39,
+     1.41,
+     1.41
+    ],
+    [
+     1.47,
+     1.42,
+     1.41
+    ]
+   ]
+  },
+  "pan-5ind.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-5ind.commits": {
+   "before": 2,
+   "after": 2,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "pan-5ind.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-5ind.clears.background:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     88,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-5ind.clears.series:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     88,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-5ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     88,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-5ind.work.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     86
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-5ind.work.median": {
+   "before": 1,
+   "after": 1.1,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1.1,
+     1.1
+    ]
+   ]
+  },
+  "zoom-5ind.work.p95": {
+   "before": 1.4,
+   "after": 1.6,
+   "runs": [
+    [
+     1.4,
+     1.4,
+     1.3
+    ],
+    [
+     1.2,
+     1.6,
+     1.6
+    ]
+   ]
+  },
+  "zoom-5ind.work.max": {
+   "before": 1.6,
+   "after": 2.3,
+   "runs": [
+    [
+     1.7,
+     1.5,
+     1.6
+    ],
+    [
+     2.4,
+     2.2,
+     2.3
+    ]
+   ]
+  },
+  "zoom-5ind.response.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     86
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-5ind.response.median": {
+   "before": 13.4,
+   "after": 13.4,
+   "runs": [
+    [
+     13.4,
+     13.3,
+     13.5
+    ],
+    [
+     13.4,
+     13.4,
+     13.4
+    ]
+   ]
+  },
+  "zoom-5ind.response.p95": {
+   "before": 14.6,
+   "after": 14.4,
+   "runs": [
+    [
+     14.6,
+     14.5,
+     15
+    ],
+    [
+     14.6,
+     14.4,
+     14.4
+    ]
+   ]
+  },
+  "zoom-5ind.response.max": {
+   "before": 15.8,
+   "after": 15.2,
+   "runs": [
+    [
+     15.8,
+     15.5,
+     17.3
+    ],
+    [
+     15.2,
+     15.1,
+     15.5
+    ]
+   ]
+  },
+  "zoom-5ind.frame.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     86
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-5ind.frame.median": {
+   "before": 0.7,
+   "after": 0.8,
+   "runs": [
+    [
+     0.7,
+     0.7,
+     0.7
+    ],
+    [
+     0.7,
+     0.8,
+     0.8
+    ]
+   ]
+  },
+  "zoom-5ind.frame.p95": {
+   "before": 1,
+   "after": 1.2,
+   "runs": [
+    [
+     1.1,
+     1,
+     1
+    ],
+    [
+     1.1,
+     1.2,
+     1.2
+    ]
+   ]
+  },
+  "zoom-5ind.frame.max": {
+   "before": 1.3,
+   "after": 1.4,
+   "runs": [
+    [
+     1.3,
+     1.2,
+     1.3
+    ],
+    [
+     1.4,
+     1.3,
+     1.5
+    ]
+   ]
+  },
+  "zoom-5ind.gap.n": {
+   "before": 91,
+   "after": 91,
+   "runs": [
+    [
+     90,
+     91,
+     91
+    ],
+    [
+     91,
+     91,
+     91
+    ]
+   ]
+  },
+  "zoom-5ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "zoom-5ind.gap.p95": {
+   "before": 17.1,
+   "after": 17.1,
+   "runs": [
+    [
+     17.2,
+     17.1,
+     17.1
+    ],
+    [
+     17.1,
+     17,
+     17.1
+    ]
+   ]
+  },
+  "zoom-5ind.gap.max": {
+   "before": 17.3,
+   "after": 17.3,
+   "runs": [
+    [
+     17.3,
+     17.2,
+     32.67
+    ],
+    [
+     17.3,
+     17.2,
+     17.3
+    ]
+   ]
+  },
+  "zoom-5ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "zoom-5ind.cpuPerFrame": {
+   "before": 4.36,
+   "after": 4.53,
+   "runs": [
+    [
+     4.36,
+     4.41,
+     4.26
+    ],
+    [
+     4.38,
+     4.53,
+     4.54
+    ]
+   ]
+  },
+  "zoom-5ind.scriptPerFrame": {
+   "before": 1.37,
+   "after": 1.48,
+   "runs": [
+    [
+     1.39,
+     1.37,
+     1.37
+    ],
+    [
+     1.39,
+     1.54,
+     1.48
+    ]
+   ]
+  },
+  "zoom-5ind.stylePerFrame": {
+   "before": 0.22,
+   "after": 0.23,
+   "runs": [
+    [
+     0.21,
+     0.22,
+     0.22
+    ],
+    [
+     0.21,
+     0.24,
+     0.23
+    ]
+   ]
+  },
+  "zoom-5ind.commits": {
+   "before": 85,
+   "after": 87,
+   "runs": [
+    [
+     84,
+     85,
+     85
+    ],
+    [
+     87,
+     88,
+     86
+    ]
+   ]
+  },
+  "zoom-5ind.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "zoom-5ind.clears.background:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     86
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-5ind.clears.series:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     86
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-5ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     86
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-20ind.work.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-20ind.work.median": {
+   "before": 0.5,
+   "after": 0.6,
+   "runs": [
+    [
+     0.5,
+     0.5,
+     0.6
+    ],
+    [
+     0.5,
+     0.6,
+     0.6
+    ]
+   ]
+  },
+  "crosshair-20ind.work.p95": {
+   "before": 2.6,
+   "after": 2.6,
+   "runs": [
+    [
+     2.6,
+     3.1,
+     2.5
+    ],
+    [
+     2.6,
+     2.6,
+     2.5
+    ]
+   ]
+  },
+  "crosshair-20ind.work.max": {
+   "before": 3.6,
+   "after": 3.6,
+   "runs": [
+    [
+     3.7,
+     3.6,
+     3.6
+    ],
+    [
+     3.8,
+     3.5,
+     3.6
+    ]
+   ]
+  },
+  "crosshair-20ind.response.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-20ind.response.median": {
+   "before": 13.6,
+   "after": 13.9,
+   "runs": [
+    [
+     13.6,
+     13.7,
+     13.6
+    ],
+    [
+     13.7,
+     14,
+     13.9
+    ]
+   ]
+  },
+  "crosshair-20ind.response.p95": {
+   "before": 15.4,
+   "after": 15.6,
+   "runs": [
+    [
+     15.2,
+     15.4,
+     15.6
+    ],
+    [
+     15.6,
+     15.6,
+     15.8
+    ]
+   ]
+  },
+  "crosshair-20ind.response.max": {
+   "before": 17.9,
+   "after": 17.3,
+   "runs": [
+    [
+     17.9,
+     18.1,
+     17.4
+    ],
+    [
+     17,
+     17.3,
+     18
+    ]
+   ]
+  },
+  "crosshair-20ind.frame.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-20ind.frame.median": {
+   "before": 0.3,
+   "after": 0.3,
+   "runs": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ]
+  },
+  "crosshair-20ind.frame.p95": {
+   "before": 2.4,
+   "after": 2.4,
+   "runs": [
+    [
+     2.4,
+     2.7,
+     2.4
+    ],
+    [
+     2.4,
+     2.5,
+     2.4
+    ]
+   ]
+  },
+  "crosshair-20ind.frame.max": {
+   "before": 3.4,
+   "after": 3.4,
+   "runs": [
+    [
+     3.4,
+     3.4,
+     3.1
+    ],
+    [
+     3.6,
+     3.3,
+     3.4
+    ]
+   ]
+  },
+  "crosshair-20ind.gap.n": {
+   "before": 90,
+   "after": 90,
+   "runs": [
+    [
+     90,
+     90,
+     90
+    ],
+    [
+     90,
+     90,
+     91
+    ]
+   ]
+  },
+  "crosshair-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "crosshair-20ind.gap.p95": {
+   "before": 16.9,
+   "after": 17,
+   "runs": [
+    [
+     16.9,
+     16.9,
+     16.9
+    ],
+    [
+     17,
+     17.1,
+     16.9
+    ]
+   ]
+  },
+  "crosshair-20ind.gap.max": {
+   "before": 17.3,
+   "after": 17.3,
+   "runs": [
+    [
+     17.2,
+     17.3,
+     17.3
+    ],
+    [
+     17.1,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "crosshair-20ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-20ind.cpuPerFrame": {
+   "before": 4.16,
+   "after": 4.01,
+   "runs": [
+    [
+     4.29,
+     3.97,
+     4.16
+    ],
+    [
+     4.01,
+     3.96,
+     4.08
+    ]
+   ]
+  },
+  "crosshair-20ind.scriptPerFrame": {
+   "before": 1.3,
+   "after": 1.27,
+   "runs": [
+    [
+     1.3,
+     1.31,
+     1.27
+    ],
+    [
+     1.27,
+     1.29,
+     1.25
+    ]
+   ]
+  },
+  "crosshair-20ind.stylePerFrame": {
+   "before": 0.27,
+   "after": 0.27,
+   "runs": [
+    [
+     0.29,
+     0.26,
+     0.27
+    ],
+    [
+     0.27,
+     0.26,
+     0.29
+    ]
+   ]
+  },
+  "crosshair-20ind.commits": {
+   "before": 91,
+   "after": 90,
+   "runs": [
+    [
+     91,
+     92,
+     91
+    ],
+    [
+     89,
+     93,
+     90
+    ]
+   ]
+  },
+  "crosshair-20ind.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-20ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-20ind.clears.series:full": {
+   "before": 6,
+   "after": 6,
+   "runs": [
+    [
+     6,
+     6,
+     6
+    ],
+    [
+     6,
+     6,
+     6
+    ]
+   ]
+  },
+  "pan-20ind.work.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     85,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-20ind.work.median": {
+   "before": 2.4,
+   "after": 2.5,
+   "runs": [
+    [
+     2.4,
+     2.5,
+     2.4
+    ],
+    [
+     2.4,
+     2.5,
+     2.5
+    ]
+   ]
+  },
+  "pan-20ind.work.p95": {
+   "before": 3.6,
+   "after": 3.3,
+   "runs": [
+    [
+     3.9,
+     3.5,
+     3.6
+    ],
+    [
+     3.3,
+     3.4,
+     3.3
+    ]
+   ]
+  },
+  "pan-20ind.work.max": {
+   "before": 4.1,
+   "after": 4.1,
+   "runs": [
+    [
+     5,
+     3.7,
+     4.1
+    ],
+    [
+     4.4,
+     4.1,
+     3.9
+    ]
+   ]
+  },
+  "pan-20ind.response.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     85,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-20ind.response.median": {
+   "before": 15.5,
+   "after": 15.4,
+   "runs": [
+    [
+     15.1,
+     15.5,
+     15.6
+    ],
+    [
+     15.4,
+     15.4,
+     15.5
+    ]
+   ]
+  },
+  "pan-20ind.response.p95": {
+   "before": 16.5,
+   "after": 16.4,
+   "runs": [
+    [
+     16.5,
+     16.6,
+     16.3
+    ],
+    [
+     16.2,
+     16.4,
+     16.4
+    ]
+   ]
+  },
+  "pan-20ind.response.max": {
+   "before": 17.1,
+   "after": 16.8,
+   "runs": [
+    [
+     17,
+     17.3,
+     17.1
+    ],
+    [
+     16.5,
+     16.8,
+     16.8
+    ]
+   ]
+  },
+  "pan-20ind.frame.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     85,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-20ind.frame.median": {
+   "before": 2.1,
+   "after": 2.2,
+   "runs": [
+    [
+     2.1,
+     2.2,
+     2.1
+    ],
+    [
+     2.1,
+     2.2,
+     2.2
+    ]
+   ]
+  },
+  "pan-20ind.frame.p95": {
+   "before": 3.3,
+   "after": 3.1,
+   "runs": [
+    [
+     3.5,
+     3.1,
+     3.3
+    ],
+    [
+     3,
+     3.1,
+     3.1
+    ]
+   ]
+  },
+  "pan-20ind.frame.max": {
+   "before": 3.8,
+   "after": 3.7,
+   "runs": [
+    [
+     4.6,
+     3.5,
+     3.8
+    ],
+    [
+     4,
+     3.7,
+     3.5
+    ]
+   ]
+  },
+  "pan-20ind.gap.n": {
+   "before": 90,
+   "after": 90,
+   "runs": [
+    [
+     90,
+     90,
+     90
+    ],
+    [
+     90,
+     90,
+     90
+    ]
+   ]
+  },
+  "pan-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "pan-20ind.gap.p95": {
+   "before": 17,
+   "after": 17,
+   "runs": [
+    [
+     17.2,
+     17,
+     16.9
+    ],
+    [
+     17,
+     17.1,
+     17
+    ]
+   ]
+  },
+  "pan-20ind.gap.max": {
+   "before": 17.3,
+   "after": 17.2,
+   "runs": [
+    [
+     17.4,
+     17.3,
+     17.1
+    ],
+    [
+     17.2,
+     17.2,
+     17.3
+    ]
+   ]
+  },
+  "pan-20ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-20ind.cpuPerFrame": {
+   "before": 3.56,
+   "after": 3.67,
+   "runs": [
+    [
+     3.76,
+     3.56,
+     3.52
+    ],
+    [
+     3.66,
+     3.67,
+     3.68
+    ]
+   ]
+  },
+  "pan-20ind.scriptPerFrame": {
+   "before": 2.39,
+   "after": 2.46,
+   "runs": [
+    [
+     2.53,
+     2.39,
+     2.36
+    ],
+    [
+     2.46,
+     2.49,
+     2.46
+    ]
+   ]
+  },
+  "pan-20ind.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-20ind.commits": {
+   "before": 1,
+   "after": 1,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  "pan-20ind.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-20ind.clears.background:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     85,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-20ind.clears.series:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     85,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "pan-20ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     85,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-20ind.work.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-20ind.work.median": {
+   "before": 2,
+   "after": 2,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "zoom-20ind.work.p95": {
+   "before": 2.5,
+   "after": 2.6,
+   "runs": [
+    [
+     2.4,
+     2.5,
+     2.6
+    ],
+    [
+     2.5,
+     2.7,
+     2.6
+    ]
+   ]
+  },
+  "zoom-20ind.work.max": {
+   "before": 3,
+   "after": 3.8,
+   "runs": [
+    [
+     3.4,
+     2.6,
+     3
+    ],
+    [
+     3.6,
+     3.8,
+     3.8
+    ]
+   ]
+  },
+  "zoom-20ind.response.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     87,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-20ind.response.median": {
+   "before": 13.4,
+   "after": 13.4,
+   "runs": [
+    [
+     13.3,
+     13.6,
+     13.4
+    ],
+    [
+     13.6,
+     13.4,
+     13.4
+    ]
+   ]
+  },
+  "zoom-20ind.response.p95": {
+   "before": 14.7,
+   "after": 14.9,
+   "runs": [
+    [
+     14.6,
+     15,
+     14.7
+    ],
+    [
+     14.7,
+     15.5,
+     14.9
+    ]
+   ]
+  },
+  "zoom-20ind.response.max": {
+   "before": 15.9,
+   "after": 15.7,
+   "runs": [
+    [
+     15.8,
+     17,
+     15.9
+    ],
+    [
+     15.7,
+     15.9,
+     15.5
+    ]
+   ]
+  },
+  "zoom-20ind.frame.n": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-20ind.frame.median": {
+   "before": 1.7,
+   "after": 1.7,
+   "runs": [
+    [
+     1.7,
+     1.7,
+     1.7
+    ],
+    [
+     1.7,
+     1.7,
+     1.7
+    ]
+   ]
+  },
+  "zoom-20ind.frame.p95": {
+   "before": 2.2,
+   "after": 2.3,
+   "runs": [
+    [
+     2.2,
+     2.2,
+     2.4
+    ],
+    [
+     2.3,
+     2.3,
+     2.3
+    ]
+   ]
+  },
+  "zoom-20ind.frame.max": {
+   "before": 2.7,
+   "after": 2.8,
+   "runs": [
+    [
+     3.1,
+     2.4,
+     2.7
+    ],
+    [
+     2.8,
+     2.8,
+     2.9
+    ]
+   ]
+  },
+  "zoom-20ind.gap.n": {
+   "before": 91,
+   "after": 91,
+   "runs": [
+    [
+     91,
+     91,
+     91
+    ],
+    [
+     91,
+     91,
+     91
+    ]
+   ]
+  },
+  "zoom-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.6,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "zoom-20ind.gap.p95": {
+   "before": 17,
+   "after": 17.1,
+   "runs": [
+    [
+     17,
+     17,
+     17.1
+    ],
+    [
+     17,
+     17.1,
+     17.1
+    ]
+   ]
+  },
+  "zoom-20ind.gap.max": {
+   "before": 17.2,
+   "after": 17.2,
+   "runs": [
+    [
+     17.2,
+     17.2,
+     17.2
+    ],
+    [
+     17.1,
+     17.2,
+     17.4
+    ]
+   ]
+  },
+  "zoom-20ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "zoom-20ind.cpuPerFrame": {
+   "before": 5.38,
+   "after": 5.42,
+   "runs": [
+    [
+     5.43,
+     5.22,
+     5.38
+    ],
+    [
+     5.36,
+     5.44,
+     5.42
+    ]
+   ]
+  },
+  "zoom-20ind.scriptPerFrame": {
+   "before": 2.43,
+   "after": 2.45,
+   "runs": [
+    [
+     2.43,
+     2.37,
+     2.45
+    ],
+    [
+     2.47,
+     2.45,
+     2.42
+    ]
+   ]
+  },
+  "zoom-20ind.stylePerFrame": {
+   "before": 0.2,
+   "after": 0.21,
+   "runs": [
+    [
+     0.2,
+     0.2,
+     0.21
+    ],
+    [
+     0.2,
+     0.21,
+     0.21
+    ]
+   ]
+  },
+  "zoom-20ind.commits": {
+   "before": 85,
+   "after": 85,
+   "runs": [
+    [
+     86,
+     85,
+     85
+    ],
+    [
+     86,
+     85,
+     84
+    ]
+   ]
+  },
+  "zoom-20ind.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "zoom-20ind.clears.background:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-20ind.clears.series:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "zoom-20ind.clears.crosshair:full": {
+   "before": 87,
+   "after": 87,
+   "runs": [
+    [
+     87,
+     87,
+     87
+    ],
+    [
+     88,
+     87,
+     87
+    ]
+   ]
+  },
+  "crosshair-40drawings.work.n": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     59,
+     59
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "crosshair-40drawings.work.median": {
+   "before": 1.1,
+   "after": 1,
+   "runs": [
+    [
+     1.1,
+     1,
+     1.1
+    ],
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  "crosshair-40drawings.work.p95": {
+   "before": 2.4,
+   "after": 2.5,
+   "runs": [
+    [
+     2.4,
+     2.5,
+     2.4
+    ],
+    [
+     2.5,
+     2.5,
+     2.2
+    ]
+   ]
+  },
+  "crosshair-40drawings.work.max": {
+   "before": 2.8,
+   "after": 3.2,
+   "runs": [
+    [
+     2.7,
+     2.9,
+     2.8
+    ],
+    [
+     3.3,
+     3.2,
+     2.8
+    ]
+   ]
+  },
+  "crosshair-40drawings.response.n": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     59,
+     59
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "crosshair-40drawings.response.median": {
+   "before": 13.8,
+   "after": 13.7,
+   "runs": [
+    [
+     13.8,
+     13.9,
+     13.7
+    ],
+    [
+     13.7,
+     13.5,
+     13.8
+    ]
+   ]
+  },
+  "crosshair-40drawings.response.p95": {
+   "before": 15.1,
+   "after": 15.3,
+   "runs": [
+    [
+     15.4,
+     15.1,
+     15
+    ],
+    [
+     15.3,
+     15,
+     15.4
+    ]
+   ]
+  },
+  "crosshair-40drawings.response.max": {
+   "before": 15.9,
+   "after": 16.3,
+   "runs": [
+    [
+     16,
+     15.1,
+     15.9
+    ],
+    [
+     15.8,
+     17.4,
+     16.3
+    ]
+   ]
+  },
+  "crosshair-40drawings.frame.n": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     59,
+     59
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "crosshair-40drawings.frame.median": {
+   "before": 0.7,
+   "after": 0.6,
+   "runs": [
+    [
+     0.7,
+     0.7,
+     0.7
+    ],
+    [
+     0.6,
+     0.7,
+     0.6
+    ]
+   ]
+  },
+  "crosshair-40drawings.frame.p95": {
+   "before": 1.9,
+   "after": 1.9,
+   "runs": [
+    [
+     1.8,
+     2,
+     1.9
+    ],
+    [
+     1.9,
+     1.9,
+     1.7
+    ]
+   ]
+  },
+  "crosshair-40drawings.frame.max": {
+   "before": 2.1,
+   "after": 2.4,
+   "runs": [
+    [
+     2.2,
+     2.1,
+     2.1
+    ],
+    [
+     2.4,
+     2.6,
+     2.4
+    ]
+   ]
+  },
+  "crosshair-40drawings.gap.n": {
+   "before": 62,
+   "after": 61,
+   "runs": [
+    [
+     61,
+     62,
+     62
+    ],
+    [
+     61,
+     61,
+     62
+    ]
+   ]
+  },
+  "crosshair-40drawings.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "crosshair-40drawings.gap.p95": {
+   "before": 17,
+   "after": 17,
+   "runs": [
+    [
+     17.1,
+     17,
+     17
+    ],
+    [
+     16.9,
+     17,
+     17.2
+    ]
+   ]
+  },
+  "crosshair-40drawings.gap.max": {
+   "before": 17.1,
+   "after": 17.3,
+   "runs": [
+    [
+     17.1,
+     17.3,
+     17.1
+    ],
+    [
+     17.3,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "crosshair-40drawings.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-40drawings.cpuPerFrame": {
+   "before": 4.32,
+   "after": 4.64,
+   "runs": [
+    [
+     4.32,
+     4.23,
+     4.32
+    ],
+    [
+     4.99,
+     4.43,
+     4.64
+    ]
+   ]
+  },
+  "crosshair-40drawings.scriptPerFrame": {
+   "before": 1.59,
+   "after": 1.61,
+   "runs": [
+    [
+     1.61,
+     1.59,
+     1.55
+    ],
+    [
+     1.61,
+     1.63,
+     1.52
+    ]
+   ]
+  },
+  "crosshair-40drawings.stylePerFrame": {
+   "before": 0.22,
+   "after": 0.22,
+   "runs": [
+    [
+     0.22,
+     0.22,
+     0.22
+    ],
+    [
+     0.22,
+     0.24,
+     0.21
+    ]
+   ]
+  },
+  "crosshair-40drawings.commits": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     59,
+     59
+    ],
+    [
+     58,
+     57,
+     58
+    ]
+   ]
+  },
+  "crosshair-40drawings.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "crosshair-40drawings.clears.crosshair:full": {
+   "before": 59,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     59,
+     59
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "crosshair-40drawings.clears.series:full": {
+   "before": 8,
+   "after": 8,
+   "runs": [
+    [
+     8,
+     9,
+     7
+    ],
+    [
+     9,
+     8,
+     6
+    ]
+   ]
+  },
+  "pan-40drawings.work.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     58,
+     58
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "pan-40drawings.work.median": {
+   "before": 1.9,
+   "after": 1.9,
+   "runs": [
+    [
+     1.9,
+     1.9,
+     2.1
+    ],
+    [
+     2,
+     1.9,
+     1.8
+    ]
+   ]
+  },
+  "pan-40drawings.work.p95": {
+   "before": 2.6,
+   "after": 2.6,
+   "runs": [
+    [
+     2.5,
+     2.6,
+     2.9
+    ],
+    [
+     2.5,
+     3,
+     2.6
+    ]
+   ]
+  },
+  "pan-40drawings.work.max": {
+   "before": 2.8,
+   "after": 2.9,
+   "runs": [
+    [
+     2.8,
+     2.7,
+     2.9
+    ],
+    [
+     2.6,
+     3.3,
+     2.9
+    ]
+   ]
+  },
+  "pan-40drawings.response.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     58,
+     58
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "pan-40drawings.response.median": {
+   "before": 15.2,
+   "after": 15.3,
+   "runs": [
+    [
+     15.1,
+     15.2,
+     15.2
+    ],
+    [
+     15.3,
+     15.2,
+     15.5
+    ]
+   ]
+  },
+  "pan-40drawings.response.p95": {
+   "before": 16.4,
+   "after": 16.4,
+   "runs": [
+    [
+     16.4,
+     16.6,
+     16.1
+    ],
+    [
+     16.4,
+     16.4,
+     16.5
+    ]
+   ]
+  },
+  "pan-40drawings.response.max": {
+   "before": 16.6,
+   "after": 16.8,
+   "runs": [
+    [
+     16.6,
+     17.2,
+     16.6
+    ],
+    [
+     16.8,
+     16.7,
+     18.1
+    ]
+   ]
+  },
+  "pan-40drawings.frame.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     58,
+     58
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "pan-40drawings.frame.median": {
+   "before": 1.5,
+   "after": 1.5,
+   "runs": [
+    [
+     1.4,
+     1.5,
+     1.6
+    ],
+    [
+     1.5,
+     1.5,
+     1.4
+    ]
+   ]
+  },
+  "pan-40drawings.frame.p95": {
+   "before": 2.2,
+   "after": 2,
+   "runs": [
+    [
+     1.9,
+     2.2,
+     2.3
+    ],
+    [
+     2,
+     2.6,
+     2
+    ]
+   ]
+  },
+  "pan-40drawings.frame.max": {
+   "before": 2.5,
+   "after": 2.2,
+   "runs": [
+    [
+     2.5,
+     2.2,
+     2.6
+    ],
+    [
+     2.2,
+     2.9,
+     2.2
+    ]
+   ]
+  },
+  "pan-40drawings.gap.n": {
+   "before": 61,
+   "after": 61,
+   "runs": [
+    [
+     62,
+     61,
+     61
+    ],
+    [
+     61,
+     61,
+     62
+    ]
+   ]
+  },
+  "pan-40drawings.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "pan-40drawings.gap.p95": {
+   "before": 17.1,
+   "after": 17,
+   "runs": [
+    [
+     17.1,
+     17.1,
+     16.8
+    ],
+    [
+     17,
+     17,
+     17
+    ]
+   ]
+  },
+  "pan-40drawings.gap.max": {
+   "before": 17.3,
+   "after": 17.3,
+   "runs": [
+    [
+     17.3,
+     17.3,
+     16.9
+    ],
+    [
+     17.3,
+     17.2,
+     17.3
+    ]
+   ]
+  },
+  "pan-40drawings.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-40drawings.cpuPerFrame": {
+   "before": 3.13,
+   "after": 3.05,
+   "runs": [
+    [
+     3.13,
+     3.02,
+     3.28
+    ],
+    [
+     3.05,
+     3.22,
+     2.87
+    ]
+   ]
+  },
+  "pan-40drawings.scriptPerFrame": {
+   "before": 1.88,
+   "after": 1.9,
+   "runs": [
+    [
+     1.84,
+     1.88,
+     1.98
+    ],
+    [
+     1.9,
+     1.95,
+     1.78
+    ]
+   ]
+  },
+  "pan-40drawings.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-40drawings.commits": {
+   "before": 2,
+   "after": 2,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "pan-40drawings.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "pan-40drawings.clears.background:full": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     58,
+     58
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "pan-40drawings.clears.series:full": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     58,
+     58
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "pan-40drawings.clears.crosshair:full": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     59,
+     58,
+     58
+    ],
+    [
+     58,
+     58,
+     58
+    ]
+   ]
+  },
+  "live-5ind.frame.n": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "live-5ind.frame.median": {
+   "before": 1,
+   "after": 0.9,
+   "runs": [
+    [
+     0.9,
+     1,
+     1
+    ],
+    [
+     0.9,
+     0.9,
+     0.9
+    ]
+   ]
+  },
+  "live-5ind.frame.p95": {
+   "before": 1.7,
+   "after": 1.6,
+   "runs": [
+    [
+     1.7,
+     1.6,
+     1.9
+    ],
+    [
+     1.6,
+     1.8,
+     1.6
+    ]
+   ]
+  },
+  "live-5ind.frame.max": {
+   "before": 1.7,
+   "after": 2,
+   "runs": [
+    [
+     1.7,
+     1.7,
+     1.9
+    ],
+    [
+     2,
+     1.8,
+     2.3
+    ]
+   ]
+  },
+  "live-5ind.cpuPerUpdate": {
+   "before": 5.8,
+   "after": 5.6,
+   "runs": [
+    [
+     5.46,
+     5.8,
+     5.91
+    ],
+    [
+     5.47,
+     6.04,
+     5.6
+    ]
+   ]
+  },
+  "live-5ind.commitsPerUpdate": {
+   "before": 2,
+   "after": 2,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "live-5ind.clears.background:full": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "live-5ind.clears.series:full": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "live-5ind.clears.crosshair:full": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "countdown-5ind.cpuPerSecond": {
+   "before": 3.6,
+   "after": 3.42,
+   "runs": [
+    [
+     3.42,
+     3.6,
+     3.62
+    ],
+    [
+     3.42,
+     3.52,
+     3.38
+    ]
+   ]
+  },
+  "countdown-5ind.commits": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "countdown-5ind.clears.series:part": {
+   "before": 5,
+   "after": 5,
+   "runs": [
+    [
+     5,
+     5,
+     5
+    ],
+    [
+     5,
+     5,
+     5
+    ]
+   ]
+  },
+  "live-20ind.frame.n": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "live-20ind.frame.median": {
+   "before": 1.8,
+   "after": 1.8,
+   "runs": [
+    [
+     1.8,
+     1.7,
+     1.9
+    ],
+    [
+     1.6,
+     1.8,
+     1.8
+    ]
+   ]
+  },
+  "live-20ind.frame.p95": {
+   "before": 3.5,
+   "after": 3.1,
+   "runs": [
+    [
+     3.5,
+     3.5,
+     3.7
+    ],
+    [
+     3.1,
+     3.5,
+     3.1
+    ]
+   ]
+  },
+  "live-20ind.frame.max": {
+   "before": 4,
+   "after": 3.4,
+   "runs": [
+    [
+     4,
+     3.8,
+     4
+    ],
+    [
+     3.4,
+     4,
+     3.2
+    ]
+   ]
+  },
+  "live-20ind.cpuPerUpdate": {
+   "before": 10.2,
+   "after": 10.33,
+   "runs": [
+    [
+     10.17,
+     10.2,
+     10.85
+    ],
+    [
+     10.17,
+     10.38,
+     10.33
+    ]
+   ]
+  },
+  "live-20ind.commitsPerUpdate": {
+   "before": 2.03,
+   "after": 2.03,
+   "runs": [
+    [
+     2.03,
+     2.03,
+     2.03
+    ],
+    [
+     2.03,
+     2.03,
+     2.03
+    ]
+   ]
+  },
+  "live-20ind.clears.background:full": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "live-20ind.clears.series:full": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "live-20ind.clears.crosshair:full": {
+   "before": 30,
+   "after": 30,
+   "runs": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ]
+  },
+  "countdown-20ind.cpuPerSecond": {
+   "before": 3.79,
+   "after": 3.85,
+   "runs": [
+    [
+     3.52,
+     4.21,
+     3.79
+    ],
+    [
+     3.73,
+     3.85,
+     4.07
+    ]
+   ]
+  },
+  "countdown-20ind.commits": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "countdown-20ind.clears.series:part": {
+   "before": 5,
+   "after": 5,
+   "runs": [
+    [
+     5,
+     5,
+     5
+    ],
+    [
+     5,
+     5,
+     5
+    ]
+   ]
+  },
+  "charts-4-switch.time.n": {
+   "before": 10,
+   "after": 10,
+   "runs": [
+    [
+     10,
+     10,
+     10
+    ],
+    [
+     10,
+     10,
+     10
+    ]
+   ]
+  },
+  "charts-4-switch.time.median": {
+   "before": 12,
+   "after": 12.4,
+   "runs": [
+    [
+     11.8,
+     12,
+     12.8
+    ],
+    [
+     12.6,
+     11.1,
+     12.4
+    ]
+   ]
+  },
+  "charts-4-switch.time.p95": {
+   "before": 17.1,
+   "after": 18.8,
+   "runs": [
+    [
+     17.1,
+     17.2,
+     16.1
+    ],
+    [
+     18.8,
+     17.3,
+     20.3
+    ]
+   ]
+  },
+  "charts-4-switch.time.max": {
+   "before": 17.1,
+   "after": 18.8,
+   "runs": [
+    [
+     17.1,
+     17.2,
+     16.1
+    ],
+    [
+     18.8,
+     17.3,
+     20.3
+    ]
+   ]
+  },
+  "charts-4-switch.cpuPerSwitch": {
+   "before": 26.16,
+   "after": 25.66,
+   "runs": [
+    [
+     26.33,
+     26.16,
+     25.79
+    ],
+    [
+     25.2,
+     25.92,
+     25.66
+    ]
+   ]
+  },
+  "charts-4-switch.requests": {
+   "before": 14,
+   "after": 14,
+   "runs": [
+    [
+     14,
+     14,
+     14
+    ],
+    [
+     14,
+     14,
+     14
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     58,
+     58
+    ],
+    [
+     58,
+     57,
+     59
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.median": {
+   "before": 0.4,
+   "after": 0.4,
+   "runs": [
+    [
+     0.4,
+     0.4,
+     0.5
+    ],
+    [
+     0.4,
+     0.5,
+     0.4
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.p95": {
+   "before": 0.7,
+   "after": 0.7,
+   "runs": [
+    [
+     0.6,
+     0.7,
+     0.7
+    ],
+    [
+     0.7,
+     0.7,
+     0.7
+    ]
+   ]
+  },
+  "charts-4-crosshair.work.max": {
+   "before": 0.7,
+   "after": 0.9,
+   "runs": [
+    [
+     0.7,
+     1.3,
+     0.7
+    ],
+    [
+     0.9,
+     0.9,
+     0.8
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.n": {
+   "before": 58,
+   "after": 58,
+   "runs": [
+    [
+     58,
+     58,
+     58
+    ],
+    [
+     58,
+     57,
+     59
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.median": {
+   "before": 12.8,
+   "after": 13.4,
+   "runs": [
+    [
+     12.8,
+     13.1,
+     12.7
+    ],
+    [
+     13.5,
+     12.5,
+     13.4
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.p95": {
+   "before": 15.2,
+   "after": 15.6,
+   "runs": [
+    [
+     14.7,
+     15.6,
+     15.2
+    ],
+    [
+     15.7,
+     15.5,
+     15.6
+    ]
+   ]
+  },
+  "charts-4-crosshair.response.max": {
+   "before": 15.6,
+   "after": 15.7,
+   "runs": [
+    [
+     15.6,
+     15.7,
+     15.6
+    ],
+    [
+     15.8,
+     15.7,
+     15.7
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.n": {
+   "before": 229,
+   "after": 229,
+   "runs": [
+    [
+     229,
+     229,
+     229
+    ],
+    [
+     229,
+     225,
+     233
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.median": {
+   "before": 0.1,
+   "after": 0.1,
+   "runs": [
+    [
+     0.1,
+     0.1,
+     0.1
+    ],
+    [
+     0.1,
+     0.1,
+     0.1
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.p95": {
+   "before": 0.3,
+   "after": 0.3,
+   "runs": [
+    [
+     0.3,
+     0.3,
+     0.3
+    ],
+    [
+     0.3,
+     0.3,
+     0.3
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.p99": {
+   "before": 0.7,
+   "after": 0.7,
+   "runs": [
+    [
+     0.7,
+     0.5,
+     0.7
+    ],
+    [
+     0.7,
+     0.7,
+     0.6
+    ]
+   ]
+  },
+  "charts-4-crosshair.frame.max": {
+   "before": 1,
+   "after": 0.9,
+   "runs": [
+    [
+     0.9,
+     1.1,
+     1
+    ],
+    [
+     0.9,
+     0.8,
+     0.9
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.n": {
+   "before": 62,
+   "after": 62,
+   "runs": [
+    [
+     62,
+     61,
+     63
+    ],
+    [
+     62,
+     61,
+     63
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.p95": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     16.8,
+     16.8,
+     16.8
+    ],
+    [
+     16.8,
+     16.8,
+     16.7
+    ]
+   ]
+  },
+  "charts-4-crosshair.gap.max": {
+   "before": 16.8,
+   "after": 17.3,
+   "runs": [
+    [
+     16.8,
+     17.1,
+     16.8
+    ],
+    [
+     17,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "charts-4-crosshair.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-crosshair.cpuPerFrame": {
+   "before": 4.09,
+   "after": 3.79,
+   "runs": [
+    [
+     4.09,
+     3.7,
+     4.18
+    ],
+    [
+     3.79,
+     4.51,
+     3.79
+    ]
+   ]
+  },
+  "charts-4-crosshair.scriptPerFrame": {
+   "before": 1.25,
+   "after": 1.28,
+   "runs": [
+    [
+     1.23,
+     1.25,
+     1.36
+    ],
+    [
+     1.28,
+     1.37,
+     1.27
+    ]
+   ]
+  },
+  "charts-4-crosshair.stylePerFrame": {
+   "before": 0.31,
+   "after": 0.31,
+   "runs": [
+    [
+     0.31,
+     0.31,
+     0.33
+    ],
+    [
+     0.31,
+     0.33,
+     0.31
+    ]
+   ]
+  },
+  "charts-4-crosshair.commits": {
+   "before": 55,
+   "after": 55,
+   "runs": [
+    [
+     54,
+     55,
+     56
+    ],
+    [
+     55,
+     55,
+     56
+    ]
+   ]
+  },
+  "charts-4-crosshair.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-pan.work.n": {
+   "before": 58,
+   "after": 59,
+   "runs": [
+    [
+     57,
+     59,
+     58
+    ],
+    [
+     58,
+     59,
+     59
+    ]
+   ]
+  },
+  "charts-4-pan.work.median": {
+   "before": 0.5,
+   "after": 0.5,
+   "runs": [
+    [
+     0.6,
+     0.5,
+     0.4
+    ],
+    [
+     0.4,
+     0.6,
+     0.5
+    ]
+   ]
+  },
+  "charts-4-pan.work.p95": {
+   "before": 1.4,
+   "after": 1.2,
+   "runs": [
+    [
+     1.5,
+     1.4,
+     1.2
+    ],
+    [
+     1.2,
+     1.4,
+     1.2
+    ]
+   ]
+  },
+  "charts-4-pan.work.max": {
+   "before": 1.5,
+   "after": 1.4,
+   "runs": [
+    [
+     1.6,
+     1.5,
+     1.4
+    ],
+    [
+     1.4,
+     1.6,
+     1.3
+    ]
+   ]
+  },
+  "charts-4-pan.response.n": {
+   "before": 58,
+   "after": 59,
+   "runs": [
+    [
+     57,
+     59,
+     58
+    ],
+    [
+     58,
+     59,
+     59
+    ]
+   ]
+  },
+  "charts-4-pan.response.median": {
+   "before": 14.9,
+   "after": 15.2,
+   "runs": [
+    [
+     14.8,
+     15,
+     14.9
+    ],
+    [
+     15.2,
+     15.1,
+     15.2
+    ]
+   ]
+  },
+  "charts-4-pan.response.p95": {
+   "before": 15.9,
+   "after": 16.1,
+   "runs": [
+    [
+     16,
+     15.9,
+     15.8
+    ],
+    [
+     16.1,
+     16.1,
+     16.1
+    ]
+   ]
+  },
+  "charts-4-pan.response.max": {
+   "before": 16.5,
+   "after": 16.3,
+   "runs": [
+    [
+     17.1,
+     16.5,
+     16.3
+    ],
+    [
+     16.3,
+     16.5,
+     16.3
+    ]
+   ]
+  },
+  "charts-4-pan.frame.n": {
+   "before": 205,
+   "after": 206,
+   "runs": [
+    [
+     201,
+     209,
+     205
+    ],
+    [
+     205,
+     206,
+     209
+    ]
+   ]
+  },
+  "charts-4-pan.frame.median": {
+   "before": 0.1,
+   "after": 0.1,
+   "runs": [
+    [
+     0.1,
+     0.2,
+     0.1
+    ],
+    [
+     0.1,
+     0.1,
+     0.1
+    ]
+   ]
+  },
+  "charts-4-pan.frame.p95": {
+   "before": 0.8,
+   "after": 0.7,
+   "runs": [
+    [
+     0.8,
+     0.8,
+     0.8
+    ],
+    [
+     0.7,
+     0.8,
+     0.7
+    ]
+   ]
+  },
+  "charts-4-pan.frame.p99": {
+   "before": 1.1,
+   "after": 0.9,
+   "runs": [
+    [
+     1.1,
+     1.1,
+     1
+    ],
+    [
+     0.9,
+     1.1,
+     0.9
+    ]
+   ]
+  },
+  "charts-4-pan.frame.max": {
+   "before": 1.2,
+   "after": 1,
+   "runs": [
+    [
+     1.2,
+     1.2,
+     1.1
+    ],
+    [
+     1,
+     1.3,
+     0.9
+    ]
+   ]
+  },
+  "charts-4-pan.gap.n": {
+   "before": 61,
+   "after": 62,
+   "runs": [
+    [
+     61,
+     62,
+     61
+    ],
+    [
+     61,
+     62,
+     62
+    ]
+   ]
+  },
+  "charts-4-pan.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "charts-4-pan.gap.p95": {
+   "before": 16.8,
+   "after": 16.8,
+   "runs": [
+    [
+     17.2,
+     16.8,
+     16.8
+    ],
+    [
+     16.8,
+     16.8,
+     16.8
+    ]
+   ]
+  },
+  "charts-4-pan.gap.max": {
+   "before": 17.3,
+   "after": 17.1,
+   "runs": [
+    [
+     17.4,
+     17.3,
+     17.2
+    ],
+    [
+     17,
+     17.2,
+     17.1
+    ]
+   ]
+  },
+  "charts-4-pan.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-pan.cpuPerFrame": {
+   "before": 2.23,
+   "after": 2.12,
+   "runs": [
+    [
+     2.33,
+     2.15,
+     2.23
+    ],
+    [
+     2.12,
+     2.18,
+     2.09
+    ]
+   ]
+  },
+  "charts-4-pan.scriptPerFrame": {
+   "before": 1.23,
+   "after": 1.14,
+   "runs": [
+    [
+     1.26,
+     1.23,
+     1.14
+    ],
+    [
+     1.13,
+     1.26,
+     1.14
+    ]
+   ]
+  },
+  "charts-4-pan.stylePerFrame": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "charts-4-pan.commits": {
+   "before": 3,
+   "after": 3,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "charts-4-pan.longTasks": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  }
+ }
+}

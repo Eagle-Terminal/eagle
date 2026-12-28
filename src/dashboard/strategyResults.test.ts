@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ALL_RESULT_COLUMNS, DEFAULT_RESULT_COLUMNS, MAX_RESULT_COLUMN_WIDTH, periodKey, periodLabel,
   readResultColumns, resultColumnWidth, resultRows, validResultColumns, validResultPeriod,
   weekStart } from './strategyResults.ts';
-import type { BacktestTrade } from './backtest.ts';
+import type { BacktestTrade } from './strategyStats.ts';
 
 const trade = (exitDate: string, percent: number): BacktestTrade =>
   ({ symbol: 'AAPL', entryDate: exitDate, entryPrice: 100, exitDate, exitPrice: 100 + percent, percent });

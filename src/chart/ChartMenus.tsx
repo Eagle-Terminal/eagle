@@ -1,6 +1,5 @@
 import { isIntraday, parseTimeframe, timeframeInfo } from './timeframes.ts';
 import type { Timeframe } from './timeframes.ts';
-import { historyPilot } from './historyPilot.ts';
 import { appearanceGroupApply, appearanceGroupTypes, CHART_APPEARANCE_GROUPS, defaultDataBox, resetAppearanceTab, resolveDataBox, watermarkPlacements } from './chartAppearance.ts';
 import type { ApplySection } from './chartAppearance.ts';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -27,7 +26,9 @@ import { TOOLS, TOOL_IDS } from './engine/index.ts';
 import type { ToolId } from './engine/index.ts';
 import { DRAWING_ICONS } from './chartIcons.tsx';
 
-export type Shortcut = { key: string; label: string; short: string; barShort?: string; icon?: ReactNode; activate: (anchor?: HTMLButtonElement) => void };
+export type Shortcut = { key: string; label: string; short: string; barShort?: string; icon?: ReactNode; activate: (anchor?: HTMLButtonElement) => void;
+  /** The pointer rests on it: what `activate` will need may load now. */
+  prepare?: () => void };
 type MenuAnchor = { anchor: HTMLElement; onClose: () => void };
 
 function Favorite({ label, checked, onClick }: { label: string; checked: boolean; onClick: () => void }) {
@@ -91,13 +92,13 @@ const indicatorGroups = {
 } as const;
 
 export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
-  symbol, addTimeframe, deleteTimeframe, openIndicator, openPublicLibrary, changeDrawings, cursor, tree, initialSection = 'Indicators', builderResults }: MenuAnchor & {
+  symbol, deleteTimeframe, openIndicator, openPublicLibrary, changeDrawings, cursor, tree, initialSection = 'Indicators', builderResults }: MenuAnchor & {
   builderResults?: ReadonlyMap<string, { overlay?: boolean }>;
   shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; favorited: (key: string) => boolean;
   active: (item: Shortcut) => boolean | undefined;
   templates: { save: (options: ChartTemplateOptions) => void; update: (id: string, options: ChartTemplateOptions) => void;
     overwrite: (id: string) => void; remove: (id: string) => void; apply: (template: ChartTemplate) => void };
-  settings: ChartSettings; symbol: string | null; addTimeframe: (input: string) => boolean; deleteTimeframe: (id: Timeframe) => void;
+  settings: ChartSettings; symbol: string | null; deleteTimeframe: (id: Timeframe) => void;
   openIndicator: (id: string) => void;
   openPublicLibrary?: () => void;
   changeDrawings: (value: Partial<ChartSettings['drawings']>) => void; cursor: () => void;
@@ -215,15 +216,15 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
           </> : section === 'Timeframes' ? <>
             {!query.trim() && <div className="chart-menu-item chart-timeframe-add">
               <input type="text" aria-label="Add a timeframe" placeholder="Custom" value={customTimeframe}
-                onChange={event => setCustomTimeframe(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (addTimeframe(customTimeframe)) setCustomTimeframe(''); } }} />
+                readOnly aria-disabled="true" title="Custom timeframes are unavailable"
+                onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
               <button type="button" className="chart-timeframe-enter" aria-label="Add timeframe"
-                onClick={() => { if (addTimeframe(customTimeframe)) setCustomTimeframe(''); }}>Create</button>
+                aria-disabled="true" title="Custom timeframes are unavailable">Create</button>
             </div>}
             {timeframeDraft && <div className="chart-menu-item chart-timeframe-add">
               <button type="button" data-chart-choice className="chart-timeframe-enter"
                 aria-label={`Add ${timeframeInfo(timeframeDraft).short}`}
-                onClick={() => addTimeframe(query)}>Create {timeframeInfo(timeframeDraft).short}</button>
+                aria-disabled="true" title="Custom timeframes are unavailable">Create {timeframeInfo(timeframeDraft).short}</button>
             </div>}
             <div className="timeframe-columns">
               {[true, false].map(intra => <div className="timeframe-column" key={intra ? 'intraday' : 'daily'}>
@@ -292,7 +293,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const intraday = isIntraday(settings.timeframe);
   // Regular and Extended apply only to the stocks and funds, on the intraday timeframes.
   const sessions = intraday && !continuous;
-  const supportedField = (key: string) => (key !== 'sessionBreaks' || intraday) && (!historyPilot || key !== 'extendedLabels');
+  const supportedField = (key: string) => (key !== 'sessionBreaks' || intraday) && key !== 'extendedLabels';
   // A busca mostra uma lista de "campo . secao" e pula ate ele, como no Lab.
   const results = !looking ? [] : CHART_APPEARANCE_GROUPS.flatMap(group => {
     const only = appearanceGroupTypes(group);

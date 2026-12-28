@@ -1,0 +1,129 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.7,
+    "busyBefore": 60,
+    "chrome": "headless",
+    "dist": "artifacts/bench-base",
+    "date": "2026-12-25T06:02:12.277Z",
+    "busyAfter": 60,
+    "rounds": 4,
+    "busy": [
+      60,
+      55,
+      64,
+      54
+    ]
+  },
+  "results": {
+    "switch to p8": {
+      "ms": {
+        "median": 173.2,
+        "all": [
+          175.2,
+          170.3,
+          164.3,
+          173.2
+        ]
+      },
+      "apiPerRound": {
+        "median": 29.6,
+        "all": [
+          28,
+          29,
+          31,
+          29.6
+        ]
+      }
+    },
+    "switch to p16": {
+      "ms": {
+        "median": 248.2,
+        "all": [
+          248.2,
+          236,
+          279.1,
+          242.4
+        ]
+      },
+      "apiPerRound": {
+        "median": 30.6,
+        "all": [
+          29.2,
+          30.6,
+          29.8,
+          30.6
+        ]
+      }
+    },
+    "switch to p25": {
+      "ms": {
+        "median": 332.4,
+        "all": [
+          346.8,
+          332.4,
+          328.1,
+          329.6
+        ]
+      },
+      "apiPerRound": {
+        "median": 31,
+        "all": [
+          31.8,
+          28.6,
+          30.2,
+          31
+        ]
+      }
+    },
+    "idle p25": {
+      "mainThreadPct": {
+        "median": 0.3,
+        "all": [
+          0.3,
+          0.2,
+          0.3,
+          0.3
+        ]
+      },
+      "scriptPct": {
+        "median": 0.1,
+        "all": [
+          0.1,
+          0.1,
+          0.1,
+          0.1
+        ]
+      },
+      "layouts": {
+        "median": 6,
+        "all": [
+          6,
+          6,
+          6,
+          6
+        ]
+      },
+      "styles": {
+        "median": 6,
+        "all": [
+          6,
+          6,
+          6,
+          6
+        ]
+      },
+      "api": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

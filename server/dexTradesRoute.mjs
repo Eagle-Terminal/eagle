@@ -114,7 +114,11 @@ export function createDexTradesRoute(fetch = globalThis.fetch) {
       cache.set(key, { body, until: Date.now() + (kind === 'volume' ? 900_000 : 180_000) });
       return body;
     }).finally(() => pending.delete(key)));
-    try { return reply(200, await pending.get(key)); } catch (error) {
+    try {
+      const fresh = await pending.get(key);
+      res.setHeader?.('X-Eagle-Source-Status','fresh');
+      return reply(200, fresh);
+    } catch (error) {
       if (!error.localLimit && (!saved || Date.now() >= saved.until + 3_600_000)) {
         res.setHeader?.('X-Eagle-Source-Status', 'failed');
       }

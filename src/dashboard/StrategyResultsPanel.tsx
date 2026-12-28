@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { runBacktest } from './backtestHistory.ts';
 import type { BacktestRun } from './backtestHistory.ts';
-import type { StrategyStats } from './backtest.ts';
+import type { StrategyStats } from './strategyStats.ts';
 import { ColumnStrip, useColumnSizing } from './panelColumns.tsx';
 import type { ColumnState } from './panelColumns.tsx';
 import { clampResultColumn, RESULT_COLUMN_GROUPS, RESULT_COLUMN_NAMES, RESULT_COLUMN_SHORT,

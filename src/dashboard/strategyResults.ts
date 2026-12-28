@@ -1,5 +1,5 @@
-import { strategyStats } from './backtest.ts';
-import type { BacktestTrade, StrategyStats } from './backtest.ts';
+import { strategyStats } from './strategyStats.ts';
+import type { BacktestTrade, StrategyStats } from './strategyStats.ts';
 import type { ColumnGroup, ColumnState } from './panelColumns.tsx';
 
 /* Os resultados da estratégia, período a período. O motor devolve os trades; aqui eles

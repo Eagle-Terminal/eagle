@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { DEX_TOKENS, DEX_WINDOWS, defaultDexFlow, dexTotals, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
+import { DEX_TOKENS, defaultDexFlow, dexTotals, dexWindowBuckets, dexWindowOf } from './dexFlow.ts';
 import type { DexBucket, DexFlowSettings } from './dexFlow.ts';
+import { TokenWindowControls } from './TokenWindowControls.tsx';
 
 const PLOT_WIDTH = 1000;
 const PLOT_HEIGHT = 240;
@@ -21,20 +22,7 @@ export function DexFlowControls({ settings = defaultDexFlow, onSettings }: {
   settings?: DexFlowSettings;
   onSettings: (settings: DexFlowSettings) => void;
 }) {
-  return <div className="news-controls">
-    <select aria-label="Token" value={settings.token}
-      onChange={event => onSettings({ ...settings, token: event.target.value })}>
-      {DEX_TOKENS.map(token => <option key={token.symbol} value={token.symbol}>
-        {token.symbol} · {token.name}
-      </option>)}
-    </select>
-    <div className="news-feeds" role="group" aria-label="Flow window">
-      {DEX_WINDOWS.map(item => <button key={item.id} type="button" data-on={settings.window === item.id || undefined}
-        aria-pressed={settings.window === item.id} onClick={() => onSettings({ ...settings, window: item.id })}>
-        {item.name}
-      </button>)}
-    </div>
-  </div>;
+  return <TokenWindowControls settings={settings} onSettings={onSettings} />;
 }
 
 function Flow({ buckets, days, hours, point, onPoint }: {

@@ -36,7 +36,7 @@ type JournalShareNote = { id: string; title: string; text: string; rightText?: s
 type JournalSharePanel = Pick<DashboardPanel, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h'>;
 export type JournalShare = { name: string; panels: JournalSharePanel[]; theme: Theme; data: JournalShareData };
 export type JournalShareSources = { trades?: JournalTrade[]; positions?: OpenPosition[]; notebook?: JournalNotebook; books?: ModelBook[]; theme: Theme };
-export type JournalShareSummary = { id: string; name: string; source: string; fields: JournalShareField[] };
+export type JournalShareSummary = { id: string; name: string; source: string; fields: JournalShareField[]; disabled?: boolean };
 
 function shareNotes(entries: Record<string, MarketNote & { trashed?: true }>) {
   return Object.entries(entries).flatMap(([id, note]) => note.trashed ? [] : [{

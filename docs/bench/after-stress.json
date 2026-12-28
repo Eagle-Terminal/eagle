@@ -1,0 +1,173 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.7,
+    "busyBefore": 60,
+    "chrome": "headless",
+    "dist": "artifacts/bench",
+    "date": "2026-12-25T06:07:08.772Z",
+    "busyAfter": 9,
+    "rounds": 3,
+    "busy": [
+      60,
+      73,
+      62
+    ]
+  },
+  "results": {
+    "panels open close": {
+      "firstOpen": {
+        "median": 30.5,
+        "all": [
+          30.5,
+          29.9,
+          32.5
+        ]
+      },
+      "open": {
+        "median": 31.8,
+        "all": [
+          31.4,
+          31.8,
+          32.2
+        ]
+      },
+      "menu": {
+        "median": 32.4,
+        "all": [
+          32.6,
+          32.4,
+          32.1
+        ]
+      },
+      "close": {
+        "median": 32.3,
+        "all": [
+          32.3,
+          32.7,
+          32.3
+        ]
+      },
+      "cycles": {
+        "median": 20,
+        "all": [
+          20,
+          20,
+          20
+        ]
+      },
+      "before": {
+        "heapMB": {
+          "median": 7.9,
+          "all": [
+            7.9,
+            7.9,
+            7.9
+          ]
+        },
+        "nodes": {
+          "median": 2488,
+          "all": [
+            2488,
+            2488,
+            2488
+          ]
+        },
+        "listeners": {
+          "median": 466,
+          "all": [
+            466,
+            466,
+            466
+          ]
+        }
+      },
+      "after": {
+        "heapMB": {
+          "median": 12.5,
+          "all": [
+            12.6,
+            12.5,
+            12
+          ]
+        },
+        "nodes": {
+          "median": 2864,
+          "all": [
+            2864,
+            2864,
+            2864
+          ]
+        },
+        "listeners": {
+          "median": 580,
+          "all": [
+            580,
+            580,
+            580
+          ]
+        }
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "all feeds failing p25": {
+      "ms": {
+        "median": 1104.1,
+        "all": [
+          1104.1,
+          1243.2,
+          1036.3
+        ]
+      },
+      "calls": {
+        "median": 114,
+        "all": [
+          114,
+          114,
+          114
+        ]
+      },
+      "callsNext8s": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      },
+      "panels": {
+        "median": 25,
+        "all": [
+          25,
+          25,
+          25
+        ]
+      },
+      "select": {
+        "median": 32.3,
+        "all": [
+          32.3,
+          32.4,
+          28.3
+        ]
+      },
+      "exceptions": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

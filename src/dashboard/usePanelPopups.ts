@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
+import { dashboardScale } from '../appearance.ts';
+import { trackPanelWindow } from '../access/panelWindows.ts';
 
 export type PanelPopupMode = 'floating' | 'window';
 type FloatingPanel = { mode: 'floating'; left: number; top: number; width: number; height: number };
-type WindowPanel = { mode: 'window'; window: Window; host: HTMLElement };
+type WindowPanel = { mode: 'window'; window: Window; host: HTMLElement; close: () => void };
 type PanelPopup = FloatingPanel | WindowPanel;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -34,7 +36,6 @@ function createWindow(title: string): WindowPanel | undefined {
   syncTheme();
   const themeObserver = new MutationObserver(syncTheme);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
-  popup.addEventListener('pagehide', () => themeObserver.disconnect(), { once: true });
   const base = target.createElement('base');
   base.href = document.baseURI;
   target.head.append(base);
@@ -44,18 +45,28 @@ function createWindow(title: string): WindowPanel | undefined {
   const host = target.createElement('div');
   host.className = 'panel-popup-window';
   target.body.replaceChildren(host);
-  return { mode: 'window', window: popup, host };
+  const untrack = trackPanelWindow(popup);
+  function disconnect() {
+    themeObserver.disconnect();
+    untrack();
+  }
+  popup.addEventListener('pagehide', disconnect, { once: true });
+  return { mode: 'window', window: popup, host, close() {
+    popup.removeEventListener('pagehide', disconnect);
+    disconnect();
+    popup.close();
+  } };
 }
 
 export function usePanelPopups(panelIds: readonly string[]) {
   const [popups, setPopups] = useState(new Map<string, PanelPopup>());
   const windows = useRef(new Map<string, WindowPanel>());
-  const drag = useRef<{ id: string; pointerId: number; offsetX: number; offsetY: number }>(null);
+  const drag = useRef<{ id: string; pointerId: number; offsetX: number; offsetY: number; next?: FloatingPanel }>(null);
 
   function dock(id: string) {
     const current = windows.current.get(id);
     windows.current.delete(id);
-    current?.window.close();
+    current?.close();
     setPopups(previous => {
       if (!previous.has(id)) return previous;
       const next = new Map(previous);
@@ -107,7 +118,7 @@ export function usePanelPopups(panelIds: readonly string[]) {
     return () => {
       const closing = [...opened.values()];
       opened.clear();
-      closing.forEach(popup => popup.window.close());
+      closing.forEach(popup => popup.close());
     };
   }, []);
 
@@ -150,10 +161,17 @@ export function usePanelPopups(panelIds: readonly string[]) {
       onPointerMove(event: PointerEvent<HTMLElement>) {
         const current = drag.current;
         if (current?.id !== id || current.pointerId !== event.pointerId) return;
-        put(id, position(popup, event.clientX - current.offsetX, event.clientY - current.offsetY));
+        // Moves the frame itself and saves the place on release: saving each step would render the whole dashboard.
+        const next = current.next = position(popup, event.clientX - current.offsetX, event.clientY - current.offsetY);
+        const scale = dashboardScale(event.currentTarget.ownerDocument);
+        event.currentTarget.style.left = next.left / scale + 'px';
+        event.currentTarget.style.top = next.top / scale + 'px';
       },
       finish(event: PointerEvent<HTMLElement>) {
-        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+        const current = drag.current;
+        if (current?.pointerId !== event.pointerId) return;
+        drag.current = null;
+        if (current.next) put(current.id, current.next);
       },
     };
   }

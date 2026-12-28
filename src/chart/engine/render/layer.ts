@@ -1,6 +1,6 @@
 /**
  * Uma camada de canvas do gráfico, no tamanho do contêiner e na densidade da tela
- * (devicePixelRatio). As camadas ficam empilhadas: fundo e grade, séries, crosshair e interação.
+ * (devicePixelRatio). As camadas ficam empilhadas: fundo e grade, séries, crosshair e desenhos.
  * Sem contexto 2D (jsdom nos testes do clone), a camada existe mas não desenha nada.
  */
 export class Layer {
@@ -38,6 +38,17 @@ export class Layer {
     this.canvas.height = Math.max(1, Math.round(height * dpr))
     this.canvas.style.width = `${width}px`
     this.canvas.style.height = `${height}px`
+    this.canvas.style.display = 'block'
+  }
+
+  /** Sem nada para mostrar: devolve a memória e sai da composição da página até o próximo `resize`. */
+  release(): void {
+    if (!this.width && this.canvas.style.display === 'none') return
+    this.width = 0
+    this.height = 0
+    this.canvas.width = 0
+    this.canvas.height = 0
+    this.canvas.style.display = 'none'
   }
 
   /** Coordenadas em pixels CSS (texto e formas que não precisam de alinhamento ao pixel). */

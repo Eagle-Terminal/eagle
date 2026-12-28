@@ -33,3 +33,17 @@ export function nearestReportIndex(timestamps: readonly number[], timestamp: num
   return timestamps.reduce((nearest, current, index) =>
     Math.abs(current - timestamp) < Math.abs(timestamps[nearest] - timestamp) ? index : nearest, 0);
 }
+
+const DAY_MS = 86_400_000;
+const days = new Map<number, string>();
+/** The UTC date (YYYY-MM-DD) of an instant in ms. The same few thousand days are asked for by every bar of every asset. */
+export function utcDate(ms: number) {
+  const day = Math.floor(ms / DAY_MS);
+  let date = days.get(day);
+  if (date === undefined) {
+    date = new Date(ms).toISOString().slice(0, 10);
+    if (days.size >= 20_000) days.clear();
+    days.set(day, date);
+  }
+  return date;
+}

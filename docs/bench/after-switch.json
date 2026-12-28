@@ -1,0 +1,129 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.7,
+    "busyBefore": 67,
+    "chrome": "headless",
+    "dist": "artifacts/bench",
+    "date": "2026-12-25T06:02:49.416Z",
+    "busyAfter": 74,
+    "rounds": 4,
+    "busy": [
+      67,
+      57,
+      52,
+      54
+    ]
+  },
+  "results": {
+    "switch to p8": {
+      "ms": {
+        "median": 133.7,
+        "all": [
+          133.7,
+          154.1,
+          133.6,
+          132.5
+        ]
+      },
+      "apiPerRound": {
+        "median": 33,
+        "all": [
+          33,
+          30.8,
+          33.4,
+          32.4
+        ]
+      }
+    },
+    "switch to p16": {
+      "ms": {
+        "median": 225.6,
+        "all": [
+          223.7,
+          228.1,
+          225.6,
+          219.9
+        ]
+      },
+      "apiPerRound": {
+        "median": 33,
+        "all": [
+          32.4,
+          33,
+          31.2,
+          33.4
+        ]
+      }
+    },
+    "switch to p25": {
+      "ms": {
+        "median": 300.4,
+        "all": [
+          300.4,
+          303.6,
+          300.2,
+          272.4
+        ]
+      },
+      "apiPerRound": {
+        "median": 35.4,
+        "all": [
+          33.2,
+          33.8,
+          35.8,
+          35.4
+        ]
+      }
+    },
+    "idle p25": {
+      "mainThreadPct": {
+        "median": 0.2,
+        "all": [
+          0.2,
+          0.2,
+          0.2,
+          0.2
+        ]
+      },
+      "scriptPct": {
+        "median": 0.1,
+        "all": [
+          0.1,
+          0,
+          0.1,
+          0.1
+        ]
+      },
+      "layouts": {
+        "median": 6,
+        "all": [
+          6,
+          6,
+          6,
+          6
+        ]
+      },
+      "styles": {
+        "median": 6,
+        "all": [
+          6,
+          6,
+          6,
+          6
+        ]
+      },
+      "api": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

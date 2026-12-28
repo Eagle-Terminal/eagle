@@ -18,6 +18,7 @@ function ToolbarMenuItem({ icon, label, run, close }: { icon: ReactNode; label: 
 
 const SLOT_WIDTH = 27;
 const HOLD_DELAY = 180;
+const REST_DELAY = 60; // A pointer only crossing the toolbar prepares nothing.
 const DRAG_THRESHOLD = 4;
 const slotStyle = (slot: number) => ({ gridColumn: slot + 1, gridRow: 1 });
 
@@ -62,7 +63,9 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isAct
   const [preview, setPreview] = useState<{ key: string; slot?: number } | null>(null);
   const [menu, setMenu] = useState<{ placed: PlacedShortcut; anchor: HTMLElement; point?: { x: number; y: number } } | null>(null);
 
-  useEffect(() => () => { if (drag.current) clearTimeout(drag.current.timer); }, []);
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => { if (drag.current) clearTimeout(drag.current.timer); clearTimeout(resting.current); }, []);
 
   function slotAt(x: number, y: number) {
     const bar = toolbar.current;
@@ -124,6 +127,8 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isAct
       {shortcuts.map(placed => <button key={placed.item.key} type="button" className="chart-head-button chart-shortcut"
         style={slotStyle(placed.slot)} data-source={preview?.key === placed.item.key ? '' : undefined} data-key={placed.item.key}
         title={placed.item.label} aria-label={placed.item.label} aria-pressed={isActive(placed.item)} draggable={false}
+        onPointerEnter={placed.item.prepare && (() => { clearTimeout(resting.current); resting.current = setTimeout(placed.item.prepare!, REST_DELAY); })}
+        onPointerLeave={placed.item.prepare && (() => clearTimeout(resting.current))}
         onPointerDown={event => start(event, placed.item.key)}
         {...contextMenuHandlers(request => setMenu({ placed, anchor: request.anchor, point: request.point }))}
         onClick={event => {

@@ -49,7 +49,7 @@ export function WatchlistScrollbar({ viewport, contentWidth }: {
       if (!event.target.closest('.market-watch-content, .market-watch-divider') ||
         event.target.closest('.action-menu, textarea, dialog, .market-search-results')) return;
       const horizontalGesture = Math.abs(event.deltaX) > Math.abs(event.deltaY);
-      if (event.target.closest('.market-stock-row') && !event.shiftKey && !horizontalGesture) return;
+      if (event.target.closest('.market-stock-row, .market-stock-spacer') && !event.shiftKey && !horizontalGesture) return;
       const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
       const delta = horizontalGesture ? event.deltaX : event.deltaY || event.deltaX;
       if (!delta) return;

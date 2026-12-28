@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CREDIT_PHASES, creditCycle, creditPhaseOf } from './creditCycle.ts';
+import { creditCycle, creditPhaseOf } from './creditCycle.ts';
 import type { CreditMonth, CreditPhase } from './creditCycle.ts';
 
 

@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { validDexBuckets } from './dexFlow.ts';
 import type { DexBucket } from './dexFlow.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
@@ -33,7 +32,7 @@ export function DexTradeFeed({ token, saved, monitorPanel, children }: {
   monitorPanel?: 'dex-volume' | 'on-chain-cvd' | 'whale-volume';
   children: (data: DexTrades | undefined) => ReactNode;
 }) {
-  const feed = usePanelFeed(historyPilot && !saved ? '/api/dex-trades?' + new URLSearchParams({ token }) : undefined,
+  const feed = usePanelFeed(!saved ? '/api/dex-trades?' + new URLSearchParams({ token }) : undefined,
     validTrades, 180_000);
   const data = feed.data;
   useDelivery('dex', monitorPanel ?? '', !monitorPanel || feed.denied ? undefined :

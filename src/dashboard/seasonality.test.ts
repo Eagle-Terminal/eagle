@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ALL_MONTHS, INTRA_MONTH_WINDOW, SEASONALITY_ROW, intraMonthValues, monthlyAverages, seasonalityChanges, seasonalityModelLabel, seasonalityPlot, seasonalityShape, validSeasonality, weekdayAverages } from './seasonality.ts';
+import { ALL_MONTHS, SEASONALITY_ROW, intraMonthValues, monthlyAverages, seasonalityChanges, validSeasonality, weekdayAverages } from './seasonality.ts';
 import type { SeasonalityCloses } from './seasonality.ts';
 
 

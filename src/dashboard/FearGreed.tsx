@@ -1,6 +1,5 @@
 import { useId, useMemo } from 'react';
 import { calendarUTC, validCalendarDate } from './calendarDates.ts';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { usePanelFeed } from './usePanelFeed.ts';
 import { feedState, useDelivery } from '../monitor/delivery.ts';
 import {
@@ -54,7 +53,7 @@ export function FearGreed({ series }: {
   series?: FearGreedDay[];
 }) {
   const clip = useId();
-  const feed = usePanelFeed(historyPilot && !series ? '/api/research?feed=fear-greed' : undefined, validReadings, 1_800_000);
+  const feed = usePanelFeed(!series ? '/api/research?feed=fear-greed' : undefined, validReadings, 1_800_000);
   const fallback = !feed.denied && (feed.status === 'failed' || feed.data?.snapshot);
   const published = usePanelFeed(fallback ? readPublishedIndex : undefined, validPublishedIndex, 1_800_000);
   const newerPublished = !!published.data &&

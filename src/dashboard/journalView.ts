@@ -58,3 +58,9 @@ export function journalInitialRisk(trade: JournalTrade) {
   if (trade.stop === undefined) return undefined;
   return Math.max(0, (trade.entryPrice - trade.stop) * (trade.side === 'long' ? 1 : -1) * trade.shares);
 }
+
+const journalOverviewKinds = ['journal-exposure', 'journal-open-risk', 'journal-recent-trades', 'journal-performance', 'journal-pnl-curve', 'journal-calendar'] as const;
+export type JournalOverviewKind = typeof journalOverviewKinds[number];
+export function isJournalOverview(kind: string): kind is JournalOverviewKind {
+  return journalOverviewKinds.some(item => item === kind);
+}

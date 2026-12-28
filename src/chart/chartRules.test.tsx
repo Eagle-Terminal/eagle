@@ -1,6 +1,5 @@
 // The chart rules of docs/requirements.md ("Gráfico — regras comuns aos 20 timeframes") through the real flow:
-// ChartPanel in pilot mode, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
-import '../../test/historyPilotEnv.mjs';
+// ChartPanel, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
 import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
@@ -15,7 +14,7 @@ import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './barAggregation.ts';
 import type { Bar } from './barAggregation.ts';
-import { configureHistoryCache, historyPilot, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
+import { configureHistoryCache, historySymbolFor, historyTimeframesFor } from './historyPilot.ts';
 import { configureLiveSessions, refreshLiveSessions } from './liveSession.ts';
 import { isIntraday, timeframeCount } from './timeframes.ts';
 import { chartService, et, settle, shownBars } from '../../test/chartFlow.mjs';
@@ -193,6 +192,25 @@ const viewOf = (chart: Chart) => ({ spacing: chart.timeScale.spacing, rightOffse
 const timeAtX = (chart: Chart, x: number) => chart.timeAt(Math.round(chart.timeScale.xToIndex(x)));
 const priceRange = (chart: Chart) => [chart.panes[0].scale.yToPrice(0), chart.panes[0].scale.yToPrice(300)];
 
+it('keeps the chart menu and the focus until a choice is saved', async () => {
+  let answer = async () => false;
+  await render(<ChartPanel symbol={null} header={({ open }) => <button type="button" aria-label="Open chart tools"
+    onClick={event => open('picker', event.currentTarget)} />} settings={DEFAULT_CHART} library={DEFAULT_CHART_LIBRARY}
+    update={() => answer()} updateLibrary={() => {}} panelId="choices" syncGroup={new ChartSyncGroup()} />);
+  const menu = () => document.querySelector('[aria-label="Chart tools"]');
+  const button = (text: string) => [...menu()!.querySelectorAll('button')].find(item => item.textContent === text)!;
+  const anchor = byLabel('Open chart tools') as HTMLButtonElement;
+  await click(anchor);
+  await click(button('Chart Types'));
+  await click(button('Candles'));
+  assert.ok(menu());
+  assert.notEqual(document.activeElement, anchor);
+  answer = async () => true;
+  await click(button('Candles'));
+  assert.equal(menu(), null);
+  assert.equal(document.activeElement, anchor);
+});
+
 it('uses minute history for opening ranges on coarser intraday charts', async () => {
   const service = chartService();
   try {
@@ -286,8 +304,8 @@ it('draws different OHLC stroke widths for the three thickness settings', async 
     const series = pane.addSeries('ohlc');
     series.setData([{ open: 10, high: 12, low: 8, close: 11 }]);
     const rect = mock.fn();
-    const ctx = { beginPath() {}, fill() {}, rect } as unknown as CanvasRenderingContext2D;
-    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, top: 0, bottom: 30 };
+    const ctx = { fillRect: rect } as unknown as CanvasRenderingContext2D;
+    const frame = { ctx, dpr: 1, from: 0, to: 0, spacing: 16, x: () => 20, y: (value: number) => 20 - value, time: { width: 28, right: 0, last: 0, spacing: 16 }, price: null, top: 0, bottom: 30 };
     const widths = (['regular', 'thin', 'ultraThin'] as const).map(barThickness => {
       rect.mock.resetCalls();
       series.applyOptions({ barThickness });
@@ -391,8 +409,10 @@ it('preserves and saves a zoom made before the new ticker finishes loading', asy
 
 describe('the 20 timeframes of the Eagle', () => {
   it('are open to every symbol of the catalog, through the chart search and the history route', () => {
-    assert.equal(historyPilot, true);
-    assert.deepEqual([...historyTimeframesFor('ZTS')].sort(), TIMEFRAMES.map(item => item.id).sort());
+    for (const [ticker, expected] of [['ZTS', 'ZTS'], ['BTCUSD', 'BTC/USD']]) {
+      assert.equal(historySymbolFor(ticker), expected);
+      assert.deepEqual([...historyTimeframesFor(expected)].sort(), TIMEFRAMES.map(item => item.id).sort());
+    }
     assert.equal(TIMEFRAMES.length, 20);
   });
 
@@ -1081,6 +1101,21 @@ describe('opening the chart again (F5)', () => {
     const placed = (await reload(service, first, first.control.views)).control.chart!;
     assert.ok(near(placed.timeScale.rightOffset, 10));
     assert.ok(near(slotsOf(placed), 80, 1e-3));
+    service.close();
+  });
+
+  it('keeps the saved extent while the panel is resized, in the very drawing of each new width', async () => {
+    const service = chartService();
+    const first = await open(service, 'ZTS', '1D');
+    await placeAt(first.control.chart!, 10, 80);
+    await gestureSaved();
+    const placed = (await reload(service, first, first.control.views)).control.chart!;
+    const slots = slotsOf(placed), drawn: number[] = [];
+    const engine = placed as unknown as { drawMain(strip: number | null): void; render(): void }, native = engine.drawMain;
+    engine.drawMain = function (strip) { drawn.push(slotsOf(placed)); native.call(this, strip); };
+    for (const width of [947, 894, 1000]) await act(async () => { placed.setSize(width, 500); engine.render(); });
+    assert.equal(drawn.length, 3);
+    for (const seen of drawn) assert.ok(near(seen, slots, 1e-3), `${seen} of ${slots} bars`);
     service.close();
   });
 

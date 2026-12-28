@@ -32,8 +32,9 @@ export function JournalCollaborators({ team, dashboards, journal }: {
   }, [team, revision]);
 
   function edit(share?: JournalShareSummary) {
-    setDashboardId(choices.find(item => item.id === share?.source)?.id ?? choices[0]?.id ?? '');
-    setIncluded(share?.fields ?? []);
+    // A replacement manager must explicitly choose their own layout and data.
+    setDashboardId(share?.disabled ? '' : choices.find(item => item.id === share?.source)?.id ?? choices[0]?.id ?? '');
+    setIncluded(share?.disabled ? [] : share?.fields ?? []);
     setError('');
     setEditor({ id: share?.id ?? null, name: share?.name ?? '' });
   }
@@ -52,7 +53,7 @@ export function JournalCollaborators({ team, dashboards, journal }: {
       const id = await publishJournalShare(team, editor.id, selected.id, snapshot);
       if (!id || !validShareId(id)) throw Error('Share unavailable');
       setEditor(undefined);
-      setShares(current => [...(current ?? []).filter(item => item.id !== id), { id, name: snapshot.name, source: selected.id, fields: included }]
+      setShares(current => [...(current ?? []).filter(item => item.id !== id && item.id !== editor.id), { id, name: snapshot.name, source: selected.id, fields: included }]
         .sort((a, b) => a.name.localeCompare(b.name)));
     } catch {
       setError('Could not publish the client dashboard.');
@@ -85,6 +86,7 @@ export function JournalCollaborators({ team, dashboards, journal }: {
       <label>Dashboard name<input value={editor.name} maxLength={80} required
         onChange={event => setEditor({ ...editor, name: event.currentTarget.value })} /></label>
       <label>Journal layout<select value={dashboardId} onChange={event => setDashboardId(event.currentTarget.value)}>
+        {!dashboardId && <option value="" disabled>Choose a layout</option>}
         {choices.map(item => <option key={item.id} value={item.id}>{item.folderName ? item.folderName + ' · ' : ''}{item.name}</option>)}
       </select></label>
       <fieldset>
@@ -105,14 +107,15 @@ export function JournalCollaborators({ team, dashboards, journal }: {
     {shares?.length === 0 && !editor && <p className="team-empty">No client dashboards yet.</p>}
     {shares?.map(share => <div key={share.id} className="team-library-item">
       <strong>{share.name}</strong>
-      <input aria-label={share.name + ' link'} value={sharedJournalUrl(share.id)} readOnly onFocus={event => event.currentTarget.select()} />
+      {share.disabled ? <small>Link disabled. Republish to create a new link.</small> :
+        <input aria-label={share.name + ' link'} value={sharedJournalUrl(share.id)} readOnly onFocus={event => event.currentTarget.select()} />}
       <div className="team-row">
-        <button type="button" onClick={async () => {
+        {!share.disabled && <button type="button" onClick={async () => {
           try { await navigator.clipboard.writeText(sharedJournalUrl(share.id)); setCopied(share.id); }
           catch { setError('Select the link and copy it manually.'); }
-        }}>Copy link</button>
-        <a href={sharedJournalUrl(share.id)} target="_blank" rel="noopener noreferrer">Open</a>
-        <button type="button" disabled={pending} onClick={() => edit(share)}>Update</button>
+        }}>Copy link</button>}
+        {!share.disabled && <a href={sharedJournalUrl(share.id)} target="_blank" rel="noopener noreferrer">Open</a>}
+        <button type="button" disabled={pending} onClick={() => edit(share)}>{share.disabled ? 'Republish' : 'Update'}</button>
         <button type="button" disabled={pending} onClick={() => void revoke(share.id)}>Revoke link</button>
       </div>
     </div>)}

@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { accessSession } from '../eagleFetch.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
 import { ActionMenu, MoreActionsButton } from '../ActionMenu.tsx';
 import { WatchlistDivider } from './WatchlistDivider.tsx';
@@ -211,9 +212,12 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
     const name = (newFolder ?? '').trim();
     if (!name) return;
     const id = crypto.randomUUID();
-    const ok = await apply({ type: 'update-strategy-folders', update: current => [...current, { id, name }] });
-    setNewFolder(undefined);
-    if (ok) onFolder(id);
+    const ok = await apply({ type: 'update-strategy-folders', update: current => [...current, { id, name }] })
+      .catch(() => false);
+    if (!ok) return;
+    // A name typed while this one was saving stays.
+    setNewFolder(current => current?.trim() === name ? undefined : current);
+    onFolder(id);
   }
 
   function start(item?: Strategy) {
@@ -247,6 +251,7 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
   /* O resultado é gravado na estratégia, e não só na tela: a pergunta "quanto ela fez
      até agora" tem de ter resposta assim que a página abre. */
   async function run(item: Strategy) {
+    const session = accessSession();
     setRunning(item.id);
     setFailed(current => { const next = { ...current }; delete next[item.id]; return next; });
     const universe = item.universe;
@@ -256,9 +261,16 @@ export function StrategiesPanel({ strategies, folders, lists, selected, onSelect
     if (typeof result === 'string') setFailed(current => ({ ...current, [item.id]: result }));
     else {
       const { stats } = result;
-      await change({ ...item, lastRun: { at: result.ranAt, from: result.from, trades: stats.trades,
-        winRate: stats.winRate, profit: stats.profit, maxDrawdown: stats.maxDrawdown,
-        symbols: result.symbols.length, skipped: result.failures.length } });
+      await apply({ type: 'update-strategies', update: current => {
+        // A conta ou a estratégia pode ter mudado até a obtenção do lock de gravação.
+        const latest = current.find(entry => entry.id === item.id);
+        if (session !== accessSession() || !latest || latest.updated !== item.updated ||
+            (latest.lastRun && latest.lastRun.at > result.ranAt)) return current;
+        const lastRun = { at: result.ranAt, from: result.from, trades: stats.trades,
+          winRate: stats.winRate, profit: stats.profit, maxDrawdown: stats.maxDrawdown,
+          symbols: result.symbols.length, skipped: result.failures.length };
+        return current.map(entry => entry === latest ? { ...latest, lastRun } : entry);
+      } });
     }
     setRunning(undefined);
   }

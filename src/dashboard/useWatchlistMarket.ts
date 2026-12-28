@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { catalogDemand, useMetricSnapshots } from '../metrics/useMetrics.ts';
 import { watchLocalDate, watchSymbolsFor, type MarketData } from './marketData.ts';
 import { useWatchPrices } from './usePanelMarketData.ts';
@@ -16,15 +15,15 @@ export function useWatchlistMarket(data: MarketData, mode?: 'dashboard' | 'previ
   const enabled = mode && !historical && list?.view !== 'charts' &&
     (mode === 'dashboard' || data.screener || list?.screen);
   const target = enabled ? data.screener ?? (list && { kind: 'list' as const, id: list.id }) : undefined;
-  const demand = target ? catalogDemand(watchInputs(data, mode === 'preview').formulas, data.customWatchMetrics, historyPilot) : false;
+  const demand = target ? catalogDemand(watchInputs(data, mode === 'preview').formulas, data.customWatchMetrics, true) : false;
   const symbols = useMemo(() => target && (demand || mode === 'preview') ?
     watchSymbolsFor(data, target, true).sort() : [], [data.lists, data.folders, target?.kind, target?.id, demand, mode]);
-  const { watchMarket: priced } = useWatchPrices(data, mode === 'preview' && historyPilot ? symbols : [], [], 'preview');
+  const { watchMarket: priced } = useWatchPrices(data, mode === 'preview' ? symbols : [], [], 'preview');
   return useWatchMetrics(priced, symbols, demand, !visible ? '' : mode === 'preview' ? 'screener' : undefined);
 }
 
 export function useWatchMetrics(priced: MarketData, symbols: readonly string[], demand: ReturnType<typeof catalogDemand>, panel = priced.screener ? 'screener' : 'watchlist') {
-  const snapshots = useMetricSnapshots(demand ? symbols : [], demand, historyPilot, panel);
+  const snapshots = useMetricSnapshots(demand ? symbols : [], demand, true, panel);
   return useMemo(() => {
     if (!Object.keys(snapshots).length) return priced;
     const resolvedMetrics = { ...priced.resolvedMetrics };

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  INDEX_BASE, indexMembers, indexMovers, indexSeries, indexStats, indexWindow, parseSymbols, validCustomIndexes,
+  INDEX_BASE, indexMembers, indexMovers, indexSeries, indexStats, indexWindow, parseSymbols,
 } from './customIndex.ts';
-import type { CustomIndex, IndexCloses } from './customIndex.ts';
+import type { IndexCloses } from './customIndex.ts';
 import { shiftCalendarDays } from './calendarDates.ts';
 
 const dias = (closes: number[]) => Object.fromEntries(

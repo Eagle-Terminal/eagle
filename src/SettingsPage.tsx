@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useState } from 'react';
 import { navigationSections } from './settingsNavigation.ts';
 import type { NavigationSection, SettingsPageId } from './settingsNavigation.ts';
 import { HelpCenter, ReferralSettings, SubscriptionSettings } from './AccountPages.tsx';
@@ -11,8 +11,10 @@ import type { ApplyAction } from './useWorkspace.ts';
 import type { SupportHistory } from './supportHistory.ts';
 import { normalizeSearch, SearchField } from './dashboard/SearchField.tsx';
 
+const Monitor = lazy(async () => ({ default: (await import('./monitor/Monitor.tsx')).Monitor }));
+
 export function SettingsPage({ section, select, profile, supportHistory, apply, onStartTour }: {
-  section: SettingsPageId | 'users';
+  section: SettingsPageId | 'users' | 'monitor';
   select: (section: NavigationSection) => void;
   profile?: Profile; supportHistory?: SupportHistory; apply: ApplyAction; onStartTour: () => void;
 }) {
@@ -32,6 +34,9 @@ export function SettingsPage({ section, select, profile, supportHistory, apply, 
       {section === 'profile' && <ProfileSettings profile={profile} apply={apply} />}
       {section === 'profile' && <PersistenceSettings />}
       {section === 'users' && <UsersPage />}
+      {section === 'monitor' && <Suspense fallback={<div role="status">Carregando Monitor…</div>}>
+        <Monitor />
+      </Suspense>}
       {section === 'subscription' && <SubscriptionSettings />}
       {section === 'tell-a-friend' && <ReferralSettings />}
       {section === 'help-center' && <HelpCenter startTour={onStartTour} history={supportHistory} apply={apply} />}

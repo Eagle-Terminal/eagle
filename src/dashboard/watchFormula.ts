@@ -41,8 +41,20 @@ function combine(op: string, a: Value | undefined, b: Value | undefined): Value 
   return Number.isFinite(result) ? result : undefined;
 }
 
-// Only the Builder asks for source locations. Calculating market rows needs no offset table.
+// A column evaluates the same text once per row. Expressions keep no state, so one compilation serves them all.
+const compiled = new Map<string, Expression | undefined>();
 export function compileWatchFormula(source: string, report?: (offset: number, message: string) => void): Expression | undefined {
+  if (report) return compile(source, report);
+  if (!compiled.has(source)) {
+    // Typing in a formula field leaves one entry per keystroke.
+    if (compiled.size >= 500) compiled.clear();
+    compiled.set(source, compile(source));
+  }
+  return compiled.get(source);
+}
+
+// Only the Builder asks for source locations. Calculating market rows needs no offset table.
+function compile(source: string, report?: (offset: number, message: string) => void): Expression | undefined {
   const input = source.trim().replace(/^return\s+/i, '');
   const formula = input.replace(/;$/, '').trim();
   if (!formula || formula.length > MAX_WATCH_FORMULA_LENGTH) return undefined;

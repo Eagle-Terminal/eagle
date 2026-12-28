@@ -1,6 +1,6 @@
 import { useDelivery } from '../monitor/delivery.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { historyPilot, useChartRange } from '../chart/historyPilot.ts';
+import { useChartRange } from '../chart/historyPilot.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { ChartSymbolSearch } from '../chart/ChartSymbolSearch.tsx';
 import type { SearchAsset } from '../assetSearch.ts';
@@ -170,7 +170,7 @@ export function Seasonality({ settings, ticker: escolhido, closes }: {
   closes?: SeasonalityCloses;
 }) {
   const ticker = (escolhido ?? settings.ticker)?.trim().toUpperCase() ?? '';
-  const canonical = historyPilot ? historySymbolFor(ticker) : undefined;
+  const canonical = historySymbolFor(ticker);
   const history = useChartRange(canonical, '1D', canonical ? { end: null, bars: isCryptoSymbol(canonical) ? 7_500 : 5_500 } : undefined);
   useDelivery(isCryptoSymbol(canonical) ? 'crypto' : 'stocks', 'seasonality',
     !canonical ? undefined : history.error ? 'error' : history.bars?.length ?

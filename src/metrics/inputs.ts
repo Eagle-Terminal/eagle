@@ -1,3 +1,4 @@
+import { utcDate } from '../dashboard/calendarDates.ts';
 import type { Bar } from '../chart/barAggregation.ts';
 
 export type MetricValue = number | string | boolean;
@@ -44,7 +45,7 @@ export const sum = (values: readonly (number | undefined)[]): number | undefined
 export const mean = (values: readonly (number | undefined)[]): number | undefined => ratio(sum(values), values.length);
 export const numeric = (values: readonly (number | undefined)[]): values is readonly number[] =>
   values.length > 0 && values.every(finite);
-export const day = (timestamp: number) => new Date(timestamp * 1000).toISOString().slice(0, 10);
+export const day = (timestamp: number) => utcDate(timestamp * 1000);
 export const isoDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
 
 export function knownPeriods(periods: readonly FinancialPeriod[] = [], cutoff?: string, requirePublication = false) {

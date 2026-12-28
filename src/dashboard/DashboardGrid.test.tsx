@@ -6,6 +6,8 @@ import { App } from '../App.tsx';
 import { initialWorkspace } from '../workspace.ts';
 import { DEFAULT_MARKET, watchLocalDate, watchSymbolsFor } from './marketData.ts';
 import { APP_CATALOG } from './catalog.ts';
+import { configureHistoryCache } from '../chart/historyPilot.ts';
+import { configureLiveSessions } from '../chart/liveSession.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
 // Grade de 1080 px: 30 px por coluna. Sem medir a área visível (jsdom), o passo vertical é de 28 px.
@@ -72,6 +74,21 @@ function savedPanels() {
   return state.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.panels;
 }
 
+// Com o piloto de histórico, só um ativo do catálogo real tem timeframes no gráfico.
+function seedSymbol(symbol: string) {
+  const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+  state.looseDashboards.find(dashboard => dashboard.id === dashboardId)!.marketData = { ...DEFAULT_MARKET, symbol };
+  localStorage.setItem(storageKey, JSON.stringify(state));
+}
+
+async function waitForDataBar(grid: Element, pattern: RegExp) {
+  for (let round = 0; round < 100; round++) {
+    if (pattern.test(allByLabel('Chart data bar', grid)[0]?.textContent ?? '')) return;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  }
+  assert.match(byLabel('Chart data bar', grid).textContent!, pattern);
+}
+
 async function open() {
   await render(<App />);
   const grid = byLabel('Panels for Grid Test');
@@ -114,6 +131,8 @@ beforeEach(() => {
 afterEach(async () => {
   await cleanup();
   mock.restoreAll();
+  configureLiveSessions({ reset: true });
+  configureHistoryCache({ reset: true });
 });
 
 describe('grade do dashboard no Eagle', () => {
@@ -1013,6 +1032,7 @@ describe('grade do dashboard no Eagle', () => {
 
   it('começa vazia e cada clique no catálogo cria exatamente um painel, gravado na hora', async () => {
     seed();
+    seedSymbol('AAPL');
     const grid = await open();
     assert.equal(panelsIn(grid).length, 0);
     const [toolbar, empty] = allByLabel('Apps');
@@ -1025,7 +1045,8 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(panelsIn(grid).length, 1);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }]);
     const chart = byLabel('Interactive chart', grid);
-    assert.equal(chart.querySelectorAll('canvas').length, 3);
+    // Background, series, crosshair and the drawings, which hold no memory while there are none.
+    assert.deepEqual([...chart.querySelectorAll('canvas')].map(canvas => canvas.width > 0), [true, true, true, false]);
     const panel = byLabel('Chart', grid);
     const header = panel.querySelector('header')!;
     const options = byLabel('Options for Chart', header);
@@ -1036,7 +1057,7 @@ describe('grade do dashboard no Eagle', () => {
     };
     assert.equal(header.querySelector('h2'), null);
     assert.deepEqual([...header.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['Search symbol', 'Add', 'Move Chart', 'Options for Chart', 'Link color: Yellow']);
-    assert.ok(byLabel('Historical chart', chart));
+    assert.ok(byLabel('AAPL chart', chart));
     assert.doesNotMatch(chart.textContent!, /Simulated data/);
     await dispatch(header, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 180, clientY: 28 }));
     const headerMenu = byLabel('Actions for Chart', panel) as HTMLElement;
@@ -1121,7 +1142,7 @@ describe('grade do dashboard no Eagle', () => {
     const savedState = () => JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
     const dashboard = (state: Workspace) => state.looseDashboards.find(item => item.id === dashboardId)!;
     let state = savedState();
-    dashboard(state).marketData = { ...marketFixture(), symbol: 'ORBX' };
+    dashboard(state).marketData = { ...marketFixture(), symbol: 'AAPL' };
     localStorage.setItem(storageKey, JSON.stringify(state));
     let grid = await open();
     const picker = async (section: string) => {
@@ -1131,9 +1152,22 @@ describe('grade do dashboard no Eagle', () => {
       return tools;
     };
     let tools = await picker('Timeframes');
+    const customInput = byLabel('Add a timeframe', tools);
+    assert.equal(customInput.hasAttribute('readonly'), true);
+    for (const control of [customInput, byLabel('Add timeframe', tools)]) {
+      assert.equal(control.getAttribute('aria-disabled'), 'true');
+      assert.equal(control.getAttribute('title'), 'Custom timeframes are unavailable');
+    }
     await enterValue(byLabel('Search chart tools', tools), '39m');
     await key(byLabel('Search chart tools', tools), 'Enter');
-    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '39m');
+    // O piloto não aceita timeframe personalizado: nada é criado nem aplicado.
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, undefined);
+    assert.equal(savedState().chartLibrary?.customTimeframes?.includes('39m') ?? false, false);
+    await enterValue(byLabel('Search chart tools', tools), '30m');
+    await click(keylessButton('30min', tools));
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '30m');
+    // Escolher o timeframe já fecha o picker; não há o que fechar com Escape.
+    assert.equal(allByLabel('Chart tools', grid).length, 0);
     tools = await picker('Templates');
     await click(keylessButton('Create template from current chart', tools));
     await enterValue(byLabel('Template name', tools), 'Timing');
@@ -1147,7 +1181,7 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(byLabel('Template name', tools), 'Timing v2');
     await click(keylessButton('Save settings', tools));
     const { id } = savedState().chartLibrary!.templates[0];
-    assert.partialDeepStrictEqual(savedState().chartLibrary!.templates[0], { name: 'Timing v2', icon: 'T1', symbol: 'ORBX', timeframe: '39m' });
+    assert.partialDeepStrictEqual(savedState().chartLibrary!.templates[0], { name: 'Timing v2', icon: 'T1', symbol: 'AAPL', timeframe: '30m' });
     await key(tools, 'Escape');
 
     tools = await picker('Chart Types');
@@ -1166,14 +1200,14 @@ describe('grade do dashboard no Eagle', () => {
     await cleanup();
     state = savedState();
     const savedChart = dashboard(state).panels![0].chartSettings!;
-    dashboard(state).marketData = { ...marketFixture(), symbol: 'NRTX' };
+    dashboard(state).marketData = { ...marketFixture(), symbol: 'NVDA' };
     dashboard(state).panels![0].chartSettings = { ...savedChart, type: 'area', timeframe: '1D' };
     localStorage.setItem(storageKey, JSON.stringify(state));
     grid = await open();
     tools = await picker('Templates');
     await click(keylessButton('Timing v2', tools));
-    assert.equal(dashboard(savedState()).marketData?.symbol, 'ORBX');
-    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '39m');
+    assert.equal(dashboard(savedState()).marketData?.symbol, 'AAPL');
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '30m');
     assert.equal(savedPanels()?.[0].chartSettings?.type, 'heikinAshi');
     tools = await picker('Templates');
     await click(byLabel('Edit template Timing v2', tools));
@@ -1191,7 +1225,7 @@ describe('grade do dashboard no Eagle', () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const dash = state.looseDashboards.find(item => item.id === dashboardId)!;
     dash.marketData = { ...DEFAULT_MARKET,
-      lists: [...DEFAULT_MARKET.lists, { id: 'extra', name: 'Extra', folderId: null, symbols: ['ORBX', 'NRTX'] }], symbol: 'ORBX' };
+      lists: [...DEFAULT_MARKET.lists, { id: 'extra', name: 'Extra', folderId: null, symbols: ['AAPL', 'NVDA'] }], symbol: 'AAPL' };
     localStorage.setItem(storageKey, JSON.stringify(state));
     const grid = await open();
     const [first, second] = allByLabel('Chart', grid);
@@ -1200,29 +1234,31 @@ describe('grade do dashboard no Eagle', () => {
     const pick = async (panel: Element, ticker: string) => {
       await click(byLabel('Search symbol', panel));
       await enterValue(byLabel('Symbol', panel), ticker);
-      await click(keylessButton(ticker, byLabel('Symbol results', panel)));
+      const result = [...byLabel('Symbol results', panel).querySelectorAll('button')]
+        .find(button => button.querySelector('strong')?.textContent === ticker)!;
+      await click(result);
     };
 
     // Ambos começam amarelos (mesmo grupo), então seguem o mesmo ativo.
-    assert.equal(shownSymbol(first), 'ORBX');
-    assert.equal(shownSymbol(second), 'ORBX');
-    await pick(first, 'NRTX');
-    assert.equal(shownSymbol(first), 'NRTX');
-    assert.equal(shownSymbol(second), 'NRTX');
+    assert.equal(shownSymbol(first), 'AAPL');
+    assert.equal(shownSymbol(second), 'AAPL');
+    await pick(first, 'NVDA');
+    assert.equal(shownSymbol(first), 'NVDA');
+    assert.equal(shownSymbol(second), 'NVDA');
 
     // Pintando o segundo de vermelho, ele sai do grupo amarelo e deixa de seguir.
     await click(byLabel('Link color: Yellow', second));
     await click(byLabel('Red', second));
-    assert.equal(shownSymbol(second), 'NRTX');
-    await pick(first, 'ORBX');
-    assert.equal(shownSymbol(first), 'ORBX');
-    assert.equal(shownSymbol(second), 'NRTX');
+    assert.equal(shownSymbol(second), 'NVDA');
+    await pick(first, 'AAPL');
+    assert.equal(shownSymbol(first), 'AAPL');
+    assert.equal(shownSymbol(second), 'NVDA');
 
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     const savedDash = saved.looseDashboards.find(item => item.id === dashboardId)!;
     assert.equal(savedDash.panels!.find(panel => panel.id === 'c2')!.color, 'red');
-    assert.equal(savedDash.marketData!.symbol, 'ORBX');
-    assert.equal(savedDash.marketData!.linkSymbols!.red, 'NRTX');
+    assert.equal(savedDash.marketData!.symbol, 'AAPL');
+    assert.equal(savedDash.marketData!.linkSymbols!.red, 'NVDA');
   });
 
   it('salva as posições dos atalhos do Chart e mantém as vagas entre eles', async t => {
@@ -1230,6 +1266,7 @@ describe('grade do dashboard no Eagle', () => {
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     state.chartLibrary = { favorites: ['type:candlestick', 'timeframe:1W'], templates: [] };
     localStorage.setItem(storageKey, JSON.stringify(state));
+    seedSymbol('AAPL');
     const readWidth = Object.getOwnPropertyDescriptor(window.Element.prototype, 'clientWidth')!.get!;
     let toolbarWidth = 162;
     t.mock.getter(window.Element.prototype, 'clientWidth', function (this: Element) {
@@ -1381,10 +1418,23 @@ describe('grade do dashboard no Eagle', () => {
       { id: 'price', kind: 'chart', x: 12, y: 0, w: 16, h: 12 },
     ]);
     const state = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const fixture = marketFixture();
     state.looseDashboards.find(item => item.id === dashboardId)!.marketData = {
-      ...marketFixture(), symbol: 'ORBX', listId: 'favorites',
+      ...fixture, symbol: 'AAPL', listId: 'favorites',
+      lists: fixture.lists.map(list => list.id === 'favorites' ? { ...list, symbols: ['AAPL', 'NVDA'] } : list),
+      fundamentals: { AAPL: { 'RS Rating': 78 }, NVDA: { 'RS Rating': 92 } },
     };
     localStorage.setItem(storageKey, JSON.stringify(state));
+    // A Data Bar só mostra métricas do ativo quando o gráfico está na ponta do histórico.
+    const bars = [23, 24].map(day => ({ time: Date.UTC(2026, 11, day) / 1000, open: 10, high: 12, low: 9, close: 11, volume: 1000 }));
+    mock.method(globalThis, 'fetch', async (input: string) => {
+      const { pathname, searchParams } = new URL(input, 'http://localhost');
+      if (pathname === '/api/chart-history' && ['AAPL', 'NVDA'].includes(searchParams.get('symbol')!)) {
+        return Response.json({ bars, reachedStart: true });
+      }
+      if (pathname === '/api/chart-live') return Response.json({ session: null, symbols: {} });
+      return new Response(null, { status: 404 });
+    });
     let grid = await open();
     await click(byLabel('Add column', grid));
     const menu = grid.querySelector('[role=menu][aria-label="Add column"]')!;
@@ -1395,7 +1445,7 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(byLabel('Search columns', menu), 'MS_003');
     await click(keylessButton('RS Rating', menu));
     const table = byLabel('Watchlist assets', grid);
-    assert.match(keylessButton('ORBX', table).closest('tr')!.textContent!, /78/);
+    assert.match(keylessButton('AAPL', table).closest('tr')!.textContent!, /78/);
     await click(byLabel('Options for Chart', grid));
     await click(keylessButton('Settings', byLabel('Actions for Chart', grid)));
     const drawer = byLabel('Chart settings', grid);
@@ -1404,13 +1454,13 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(byLabel('Search data points', drawer), 'MS_003');
     await click(byLabel('RS Rating', drawer));
     await key(drawer, 'Escape');
-    assert.match(byLabel('Chart data bar', grid).textContent!, /RS Rating 78/);
-    await click(keylessButton('NRTX', table));
-    assert.match(byLabel('Chart data bar', grid).textContent!, /RS Rating 92/);
+    await waitForDataBar(grid, /RS Rating 78/);
+    await click(keylessButton('NVDA', table));
+    await waitForDataBar(grid, /RS Rating 92/);
     await cleanup();
     grid = await open();
     assert.ok(keylessButton('RS Rating', byLabel('Watchlist assets', grid)));
-    assert.match(byLabel('Chart data bar', grid).textContent!, /RS Rating 92/);
+    await waitForDataBar(grid, /RS Rating 92/);
   });
 
   it('configura a Data Bar, sincroniza opções e restaura a aparência dos gráficos', async () => {
@@ -1418,6 +1468,7 @@ describe('grade do dashboard no Eagle', () => {
       { id: 'chart-a', kind: 'chart', x: 0, y: 0, w: 16, h: 12 },
       { id: 'chart-b', kind: 'chart', x: 16, y: 0, w: 16, h: 12 },
     ]);
+    seedSymbol('AAPL');
     let grid = await open();
     const settings = async (panel: Element) => {
       await click(byLabel('Options for Chart', panel));
@@ -1527,9 +1578,8 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Visibility', editor));
     const daily = [...editor.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Days')!.querySelector('input')!;
     await click(daily);
-    const hidden = byLabel('SMA 32', chart);
-    assert.equal(hidden.hasAttribute('data-off-timeframe'), true);
-    assert.equal(hidden.textContent, 'SMA 32');
+    // Com o piloto, o estudo oculto sai da legenda e é reaberto pela lista de aplicados do Add.
+    assert.equal(allByLabel('SMA 32', chart).length, 0);
     await click(keylessButton('Defaults', editor));
     await click(keylessButton('Save as default', editor));
     await key(editor, 'Escape');
@@ -1544,12 +1594,17 @@ describe('grade do dashboard no Eagle', () => {
     assert.deepEqual(instances.map(item => [item.period, item.visibility?.Days.on]), [[32, false], [32, false]]);
     assert.ok(instances.every(item => item.outputs?.legendValues));
 
-    await click(hidden);
+    await click(byLabel('Add', grid));
+    const applied = byLabel('Chart tools', grid);
+    await click(keylessButton('Indicators', applied));
+    await click(keylessButton('SMA 32', applied));
     const reopened = byLabel('SMA 32 settings', grid);
     await click(keylessButton('Visibility', reopened));
     const restoredDaily = [...reopened.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Days')!.querySelector('input')!;
     await click(restoredDaily);
-    assert.equal(hidden.hasAttribute('data-off-timeframe'), false);
+    assert.equal(byLabel('SMA 32', chart).hasAttribute('data-off-timeframe'), false);
+    assert.deepEqual(savedPanels()![0].chartSettings!.indicators.filter(item => item.kind === 'sma')
+      .map(item => item.visibility?.Days.on), [true, false]);
   });
 
   it('adiciona os estudos do Lab e preserva as configurações individuais no Chart', async () => {
@@ -1867,6 +1922,16 @@ describe('grade do dashboard no Eagle', () => {
     const left = floating.style.left;
     await key(byLabel('Move Chart', floating), 'ArrowRight');
     assert.notEqual(floating.style.left, left);
+    // The frame follows the pointer before the place is saved, and stays there after the release and the next step.
+    const before = parseFloat(floating.style.left);
+    const grip = byLabel('Move Chart', floating);
+    await pointer(grip, 'pointerdown', 100, 100);
+    await pointer(grip, 'pointermove', 140, 100);
+    assert.equal(parseFloat(floating.style.left), before + 40);
+    await pointer(grip, 'pointerup', 140, 100);
+    assert.equal(parseFloat(floating.style.left), before + 40);
+    await key(byLabel('Move Chart', floating), 'ArrowRight');
+    assert.equal(parseFloat(floating.style.left), before + 56);
     await click(byLabel('Options for Chart', floating));
     await click(keylessButton('Return to dashboard', byLabel('Actions for Chart', floating)));
     assert.equal(byLabel('Chart', grid).hasAttribute('data-popup'), false);
@@ -1875,7 +1940,7 @@ describe('grade do dashboard no Eagle', () => {
     await click(keylessButton('Open in separate window', byLabel('Pop up Chart')));
     assert.equal(popUp.mock.callCount(), 1);
     assert.equal(popupDocument.title, 'Chart');
-    assert.equal(popupDocument.querySelectorAll('.chart-panel-canvas canvas').length, 3);
+    assert.equal(popupDocument.querySelectorAll('.chart-panel-canvas canvas').length, 4);
     const canvases = [...popupDocument.querySelectorAll('canvas')];
     assert.equal(panelsIn(grid).length, 0);
     await dispatch(popup, new window.Event('pagehide'));
@@ -2781,9 +2846,13 @@ describe('painéis de Markets', () => {
     assert.equal(grid.querySelectorAll('.market-search input[placeholder="Search"]').length, 2);
     const tickerInput = byLabel('Tickers', grid) as HTMLInputElement;
     assert.equal(tickerInput.tagName, 'INPUT');
-    await enterValue(tickerInput, 'NRT');
-    await click(keylessButton('NRTXSemiconductors', byLabel('Ticker suggestions', grid)));
-    assert.equal(tickerInput.value, 'NRTX, ');
+    // As sugestões vêm do catálogo de histórico: um ativo fictício não aparece.
+    await enterValue(tickerInput, 'NRTX');
+    assert.equal(allByLabel('Ticker suggestions', grid).length, 0);
+    await enterValue(tickerInput, 'NVD');
+    await click([...byLabel('Ticker suggestions', grid).querySelectorAll('button')]
+      .find(button => button.querySelector('strong')?.textContent === 'NVDA')!);
+    assert.equal(tickerInput.value, 'NVDA, ');
     const pasted = new window.Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(pasted, 'clipboardData', { value: { getData: () => 'Novas ideias\nNRTX, ORBX, TEST1\ntest2, TEST1' } });
     tickerInput.select();

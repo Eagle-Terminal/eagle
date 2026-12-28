@@ -1,0 +1,137 @@
+{
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+    "threads": 8,
+    "ramGB": 15.9,
+    "freeGB": 3.7,
+    "busyBefore": 58,
+    "chrome": "headless",
+    "dist": "artifacts/bench",
+    "date": "2026-12-25T06:30:18.548Z",
+    "busyAfter": 20,
+    "rounds": 3,
+    "busy": [
+      58,
+      54,
+      57
+    ]
+  },
+  "results": {
+    "load cold p8": {
+      "ms": {
+        "median": 1243,
+        "all": [
+          1243,
+          1267.4,
+          1203.7
+        ]
+      },
+      "scriptMs": {
+        "median": 225,
+        "all": [
+          225,
+          236.8,
+          205.7
+        ]
+      },
+      "longMs": {
+        "median": 248,
+        "all": [
+          297,
+          248,
+          212
+        ]
+      },
+      "kB": {
+        "median": 3261,
+        "all": [
+          3261,
+          3261,
+          3261
+        ]
+      },
+      "requests": {
+        "median": 137,
+        "all": [
+          137,
+          137,
+          137
+        ]
+      },
+      "nodes": {
+        "median": 3798,
+        "all": [
+          3798,
+          3798,
+          3798
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "load warm p8": {
+      "ms": {
+        "median": 759.9,
+        "all": [
+          759.9,
+          749.7,
+          776.8
+        ]
+      },
+      "scriptMs": {
+        "median": 225.7,
+        "all": [
+          215.3,
+          225.7,
+          228.8
+        ]
+      },
+      "longMs": {
+        "median": 168,
+        "all": [
+          168,
+          167,
+          241
+        ]
+      },
+      "kB": {
+        "median": 1799,
+        "all": [
+          1799,
+          1799,
+          1799
+        ]
+      },
+      "requests": {
+        "median": 136,
+        "all": [
+          136,
+          136,
+          136
+        ]
+      },
+      "nodes": {
+        "median": 3798,
+        "all": [
+          3798,
+          3798,
+          3798
+        ]
+      },
+      "errors": {
+        "median": 0,
+        "all": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

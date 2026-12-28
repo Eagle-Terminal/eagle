@@ -4,6 +4,7 @@
 // history starts there. Reads take only the requested range through the primary key; nothing is loaded whole.
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { historyRevisions } from './historyRevisions.mjs';
 
 /** Chart time standing for "the history starts here" in a span. */
 export const HISTORY_FLOOR = 0;
@@ -36,6 +37,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     CREATE INDEX IF NOT EXISTS notices_same ON notices (kind, ticker, symbol, timeframe, session, base, range, reason, last_at);
     CREATE INDEX IF NOT EXISTS notices_last ON notices (last_at);
   `);
+  const revisions = historyRevisions(db);
   const q = {
     spans: db.prepare('SELECT start, end FROM spans WHERE series = ? ORDER BY start'),
     covering: db.prepare('SELECT start, end FROM spans WHERE series = ? AND start < ? AND end >= ? ORDER BY end DESC LIMIT 1'),
@@ -49,7 +51,6 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     insert: db.prepare('INSERT OR REPLACE INTO bars VALUES (?, ?, ?, ?, ?, ?, ?)'),
     deleteSpans: db.prepare('DELETE FROM spans WHERE series = ?'),
     addSpan: db.prepare('INSERT OR REPLACE INTO spans VALUES (?, ?, ?)'),
-    deleteBars: db.prepare('DELETE FROM bars WHERE series = ?'),
     info: db.prepare('SELECT session, complete, resets FROM series WHERE series = ?'),
     setInfo: db.prepare(`INSERT INTO series (series, session, complete, resets, updated) VALUES (?, ?, ?, 0, ?)
       ON CONFLICT (series) DO UPDATE SET session = excluded.session, complete = excluded.complete, updated = excluded.updated`),
@@ -57,8 +58,6 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     // Volume corrections advance it without deleting otherwise valid bars.
     revise: db.prepare(`INSERT INTO series (series, resets, updated) VALUES (?, 1, ?)
       ON CONFLICT (series) DO UPDATE SET resets = resets + 1, updated = excluded.updated`),
-    reset: db.prepare(`INSERT INTO series (series, resets, updated) VALUES (?, 1, ?)
-      ON CONFLICT (series) DO UPDATE SET session = NULL, complete = NULL, resets = resets + 1, updated = excluded.updated`),
     // Only for the bar diagnostics (storedBars): it reads every bar of a series, so the default stats never run it.
     countSeries: db.prepare('SELECT ? AS series, count(*) AS bars, min(time) AS first, max(time) AS last FROM bars WHERE series = ?'),
     sameNotice: db.prepare(`SELECT id, count FROM notices WHERE kind = ? AND ticker = ? AND symbol = ? AND timeframe = ? AND session = ?
@@ -75,6 +74,9 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
   const transaction = work => {
     db.exec('BEGIN IMMEDIATE');
     try { const result = work(); db.exec('COMMIT'); return result; } catch (error) { db.exec('ROLLBACK'); throw error; }
+  };
+  const insert = (series, bars) => {
+    for (const b of bars) q.insert.run(series, b.time, b.open, b.high, b.low, b.close, b.volume);
   };
 
   return {
@@ -113,7 +115,8 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     },
     /** Writes bars and marks [start, end) complete, joining it with the stretches it touches. All or nothing.
      * A batch may seed an empty series or extend a verified overlap. A changed adjustment
-     * requires independent confirmation. Validate and replace under the same lock.
+     * requires independent confirmation. Validate and replace under the same lock; the replaced bars are archived.
+     * Returns 'incomplete', writing nothing, when the batch lacks some of the stored bars it overlaps.
      */
     write(series, bars, start, end, session, guard) {
       if (!(end > start)) return;
@@ -122,8 +125,9 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
         let spans = q.spans.all(series);
         if (guard?.matches) {
           const current = q.info.get(series);
-          if ((current?.resets ?? 0) !== guard.revision || current?.session > session.date) return false;
-          let joined = false;
+          if ((current?.resets ?? 0) !== guard.revision || (session && current?.session > session.date)) return false;
+          let joined = false, changed = false;
+          // Every stretch is checked before anything is replaced.
           for (const span of spans) {
             if (span.end < start || end < span.start) continue;
             const low = Math.max(start, span.start), high = Math.min(end, span.end);
@@ -132,23 +136,24 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
             // Touching spans and disjoint listings cannot establish a common
             // adjustment. Leave the existing store untouched in that case.
             if (!overlap.length || !fresh.length) return false;
-            if (overlap.length !== fresh.length || !overlap.every((bar, i) => guard.matches(bar, fresh[i]))) {
-              const dates = new Set(fresh.map(bar => bar.time));
-              if (!overlap.some(bar => dates.has(bar.time))) return false;
-              if (!guard.confirmed) return 'conflict';
-              q.deleteBars.run(series);
-              q.reset.run(series, new Date().toISOString());
-              spans = [];
-              reset = true;
-              corrections = 0;
-              break;
-            }
-            corrections += overlap.filter((bar, i) => bar.volume !== fresh[i].volume).length;
+            const byTime = new Map(fresh.map(bar => [bar.time, bar]));
+            const shared = overlap.filter(bar => byTime.has(bar.time));
+            if (!shared.length) return false;
+            if (shared.length !== overlap.length) return 'incomplete';
+            if (shared.some(bar => !guard.matches(bar, byTime.get(bar.time)))) changed = true;
+            else corrections += shared.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
             joined = true;
           }
           if (spans.length && !joined) return false;
+          if (changed) {
+            if (!guard.confirmed) return 'conflict';
+            revisions.archive([series], 'adjustment');
+            spans = [];
+            reset = true;
+            corrections = 0;
+          }
         }
-        for (const b of bars) q.insert.run(series, b.time, b.open, b.high, b.low, b.close, b.volume);
+        insert(series, bars);
         let merged = { start, end };
         const keep = [];
         for (const s of spans) {
@@ -167,15 +172,37 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       counts.writtenRows += bars.length;
       return guard?.matches ? { reset, corrections } : true;
     },
-    /** Drops every bar of a series (its adjustment changed). */
+    /** Retires every bar of a series into the archive (its adjustment changed). */
     reset(series) {
-      transaction(() => {
-        q.deleteBars.run(series);
-        q.deleteSpans.run(series);
-        q.reset.run(series, new Date().toISOString());
-      });
+      transaction(() => revisions.archive([series], 'reset'));
       counts.resets++;
     },
+    /**
+     * A confirmed new adjustment: retires every series in `keys` together and installs the validated bars of `target`
+     * over [start, end), all or nothing. False, changing nothing, when `target` is no longer at `revision`.
+     */
+    replace(keys, target, { bars, start, end, session, revision }) {
+      const replaced = transaction(() => {
+        if ((q.info.get(target)?.resets ?? 0) !== revision) return false;
+        revisions.archive(keys, 'adjustment');
+        insert(target, bars);
+        if (end > start) q.addSpan.run(target, start, end);
+        if (session) q.setInfo.run(target, session.date, session.complete ? 1 : 0, new Date().toISOString());
+        return true;
+      });
+      if (!replaced) return false;
+      counts.resets += keys.length;
+      counts.writes++;
+      counts.writtenRows += bars.length;
+      return true;
+    },
+    /**
+     * Offline recovery (service stopped): makes an archived generation current again in one transaction. Returns the
+     * generation that now holds what it replaced, if anything.
+     */
+    restore: generation => transaction(() => revisions.restore(generation)),
+    /** The archived series by generation. */
+    generations: () => revisions.list(),
     /**
      * Records a chart notice: the row of an equivalent notice (every field the same) seen within the window counts one
      * more and takes the new time; otherwise a new row. Past `maxNotices` rows, the ones seen longest ago go.
@@ -214,6 +241,11 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     storedBars(series) {
       return series.map(key => q.countSeries.get(key, key)).filter(row => row.bars > 0).map(row => ({ ...row }));
     },
+    /**
+     * Builds another ledger (the warehouse queue) on this same private connection, so there is one database writer.
+     * The factory is passed in: importing it here would close an import cycle through the pilot.
+     */
+    attach: factory => factory(db),
     close: () => db.close(),
   };
 }

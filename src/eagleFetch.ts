@@ -11,6 +11,9 @@ export function setAccessTokenProvider(next: TokenProvider | null, config?: Acce
   project = next ? config : undefined;
 }
 
+/** Identity of the current session, to discard what an earlier one read. */
+export const accessSession = (): unknown => provider;
+
 export function hasAccessSession() {
   return typeof provider === 'function';
 }
@@ -67,13 +70,31 @@ export function eagleLibraryFetch(target: string, method: 'GET' | 'DELETE' | 'PO
   });
 }
 
+// A failed session read is equivalent to a missing token. Keep network errors
+// outside this catch so the monitor still sees genuine provider failures.
+async function readAccessToken(session: TokenProvider) {
+  try { return await session(); }
+  catch { return null; }
+}
+
 function authorizedFetch(session: TokenProvider, path: string, init?: RequestInit) {
-  return session().then(async token => {
+  return readAccessToken(session).then(async token => {
     if (!token || session !== provider) throw new Error('Eagle session changed');
     init?.signal?.throwIfAborted();
     const headers = new Headers(init?.headers);
     headers.set('Authorization', 'Bearer ' + token);
     const internal = path.startsWith('/api/');
+    if (import.meta.env?.EAGLE_ACCESS_ENV === 'staging' && typeof window !== 'undefined' &&
+        path.startsWith('/api/chart-history?')) {
+      const mode = new URLSearchParams(window.location.search).get('eaglePerf');
+      if (mode === 'base' || mode === 'on' || mode === 'origin' || mode === 'probe') {
+        headers.set('X-Eagle-Perf', '1');
+        if (mode === 'origin' || mode === 'base') {
+          headers.set('X-Eagle-Origin', '1');
+          headers.set('X-Eagle-Standard', '1');
+        }
+      }
+    }
     const response = await fetch(path, {
       ...init, headers, redirect: 'error', cache: 'no-store',
       mode: internal ? 'same-origin' : 'cors',

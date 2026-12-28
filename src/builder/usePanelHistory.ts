@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { builderPineMarket } from '../chart/builderPineMarket.ts';
-import { historyPilot, sourceNeed, timeframeBars, useStoredRanges, type Segment, type StoredRange } from '../chart/historyPilot.ts';
+import { sourceNeed, timeframeBars, useStoredRanges, type Segment, type StoredRange } from '../chart/historyPilot.ts';
 import { HISTORY_DAILY_TIMEFRAMES, historyIntervalOf, historySymbolFor, isCryptoSymbol, type HistoryTimeframe } from '../chart/historyUniverse.ts';
 import { INTRADAY_BASES, INTRADAY_TIMEFRAMES, intradayMinutes, intradayStretch, type IntradayBase } from '../chart/intraday.ts';
 import { confirmedEnd, MAX_HISTORY_BARS, MAX_HISTORY_DEMANDS, reserveHistory, type HistoryDemand } from '../eagle/historyDemand.ts';
@@ -45,7 +45,7 @@ function planRanges(key: string) {
     // reserveHistory has already validated whole minutes in [1, 1440].
     const frame = frames.get(periodKey(request.period)) ?? (/^\d+$/.test(request.period) ? Number(request.period) : undefined);
     const label = request.symbol + ' · ' + request.period;
-    if (!historyPilot || !symbol || !frame) return { label };
+    if (!symbol || !frame) return { label };
     const base = typeof frame === 'number' ? minuteBase(frame) : frame;
     const interval = historyIntervalOf(base);
     const mode = isCryptoSymbol(symbol) ? 'continuous' : 'regular';

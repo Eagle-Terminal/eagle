@@ -1,0 +1,3212 @@
+{
+ "base": "326fe4e",
+ "rounds": 3,
+ "cpu": "Intel(R) Core(TM) i5-8265U CPU @ 1.60GHz",
+ "browser": "Chrome/158.0.8127.109",
+ "viewport": "1920x1080@1",
+ "latencyMs": 250,
+ "data": "synthetic (market.mjs)",
+ "consoleErrors": 0,
+ "rows": {
+  "history-fast.ms": {
+   "before": 5915.71,
+   "after": 5934.36,
+   "runs": [
+    [
+     5956.54,
+     5915.71,
+     5895.08
+    ],
+    [
+     5907.71,
+     5944.24,
+     5934.36
+    ]
+   ]
+  },
+  "history-fast.passed": {
+   "before": 1775.72,
+   "after": 1775.72,
+   "runs": [
+    [
+     1775.72,
+     1775.72,
+     1775.72
+    ],
+    [
+     1775.72,
+     1775.72,
+     1775.72
+    ]
+   ]
+  },
+  "history-fast.blank.count": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.blank.ms": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.blank.longest": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.cold.count": {
+   "before": 11,
+   "after": 0,
+   "runs": [
+    [
+     11,
+     11,
+     11
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.cold.ms": {
+   "before": 2033.8,
+   "after": 0,
+   "runs": [
+    [
+     2033.8,
+     1983.7,
+     2083.3
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.cold.longest": {
+   "before": 233.3,
+   "after": 0,
+   "runs": [
+    [
+     233.3,
+     216.7,
+     233.4
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.requests": {
+   "before": 11,
+   "after": 2,
+   "runs": [
+    [
+     11,
+     11,
+     11
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "history-fast.barsLoaded": {
+   "before": 1417,
+   "after": 1817,
+   "runs": [
+    [
+     1417,
+     1417,
+     1417
+    ],
+    [
+     1817,
+     1628,
+     1822
+    ]
+   ]
+  },
+  "history-fast.unusedBars": {
+   "before": 265,
+   "after": 665,
+   "runs": [
+    [
+     265,
+     265,
+     265
+    ],
+    [
+     665,
+     476,
+     670
+    ]
+   ]
+  },
+  "history-fast.arrival.n": {
+   "before": 11,
+   "after": 2,
+   "runs": [
+    [
+     11,
+     11,
+     11
+    ],
+    [
+     2,
+     2,
+     2
+    ]
+   ]
+  },
+  "history-fast.arrival.median": {
+   "before": 13.8,
+   "after": 60.1,
+   "runs": [
+    [
+     13.8,
+     13.8,
+     13.8
+    ],
+    [
+     60.6,
+     11.1,
+     60.1
+    ]
+   ]
+  },
+  "history-fast.arrival.p95": {
+   "before": 14.8,
+   "after": 94.4,
+   "runs": [
+    [
+     15,
+     14.1,
+     14.8
+    ],
+    [
+     94.4,
+     29.8,
+     110.7
+    ]
+   ]
+  },
+  "history-fast.arrival.max": {
+   "before": 14.8,
+   "after": 94.4,
+   "runs": [
+    [
+     15,
+     14.1,
+     14.8
+    ],
+    [
+     94.4,
+     29.8,
+     110.7
+    ]
+   ]
+  },
+  "history-fast.gap.n": {
+   "before": 397,
+   "after": 399,
+   "runs": [
+    [
+     400,
+     397,
+     397
+    ],
+    [
+     398,
+     400,
+     399
+    ]
+   ]
+  },
+  "history-fast.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-fast.gap.p95": {
+   "before": 17,
+   "after": 16.9,
+   "runs": [
+    [
+     17,
+     17,
+     17
+    ],
+    [
+     16.9,
+     16.9,
+     17
+    ]
+   ]
+  },
+  "history-fast.gap.p99": {
+   "before": 17.3,
+   "after": 17.2,
+   "runs": [
+    [
+     17.3,
+     17.3,
+     17.3
+    ],
+    [
+     17.2,
+     17.1,
+     17.2
+    ]
+   ]
+  },
+  "history-fast.gap.max": {
+   "before": 17.3,
+   "after": 17.2,
+   "runs": [
+    [
+     17.3,
+     17.3,
+     17.4
+    ],
+    [
+     17.2,
+     17.2,
+     17.2
+    ]
+   ]
+  },
+  "history-fast.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.frames": {
+   "before": 397,
+   "after": 399,
+   "runs": [
+    [
+     400,
+     397,
+     397
+    ],
+    [
+     398,
+     400,
+     399
+    ]
+   ]
+  },
+  "history-fast.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-fast.cpuPerFrame": {
+   "before": 3.74,
+   "after": 3.12,
+   "runs": [
+    [
+     3.76,
+     3.74,
+     3.72
+    ],
+    [
+     3.29,
+     3,
+     3.12
+    ]
+   ]
+  },
+  "history-zoom.ms": {
+   "before": 2007.81,
+   "after": 2010.78,
+   "runs": [
+    [
+     2007.81,
+     2007.9,
+     1998.34
+    ],
+    [
+     2010.78,
+     2002.03,
+     2010.96
+    ]
+   ]
+  },
+  "history-zoom.passed": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.blank.count": {
+   "before": 1,
+   "after": 0,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.blank.ms": {
+   "before": 1565.8,
+   "after": 0,
+   "runs": [
+    [
+     1566.5,
+     1565.8,
+     1549.9
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.blank.longest": {
+   "before": 1565.8,
+   "after": 0,
+   "runs": [
+    [
+     1566.5,
+     1565.8,
+     1549.9
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.cold.count": {
+   "before": 1,
+   "after": 0,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.cold.ms": {
+   "before": 150.1,
+   "after": 0,
+   "runs": [
+    [
+     150.1,
+     150.2,
+     149.5
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.cold.longest": {
+   "before": 150.1,
+   "after": 0,
+   "runs": [
+    [
+     150.1,
+     150.2,
+     149.5
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.requests": {
+   "before": 2,
+   "after": 3,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     3,
+     4,
+     3
+    ]
+   ]
+  },
+  "history-zoom.barsLoaded": {
+   "before": 1224,
+   "after": 4194,
+   "runs": [
+    [
+     1224,
+     1224,
+     1224
+    ],
+    [
+     4194,
+     4194,
+     4194
+    ]
+   ]
+  },
+  "history-zoom.unusedBars": {
+   "before": 360,
+   "after": 3330,
+   "runs": [
+    [
+     360,
+     360,
+     360
+    ],
+    [
+     3330,
+     3330,
+     3330
+    ]
+   ]
+  },
+  "history-zoom.arrival.n": {
+   "before": 1,
+   "after": 2,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     2,
+     3,
+     2
+    ]
+   ]
+  },
+  "history-zoom.arrival.median": {
+   "before": 14.1,
+   "after": 9.9,
+   "runs": [
+    [
+     14.1,
+     14.4,
+     13
+    ],
+    [
+     9.1,
+     192.6,
+     9.9
+    ]
+   ]
+  },
+  "history-zoom.arrival.p95": {
+   "before": 14.1,
+   "after": 12.6,
+   "runs": [
+    [
+     14.1,
+     14.4,
+     13
+    ],
+    [
+     12.6,
+     947.9,
+     10.6
+    ]
+   ]
+  },
+  "history-zoom.arrival.max": {
+   "before": 14.1,
+   "after": 12.6,
+   "runs": [
+    [
+     14.1,
+     14.4,
+     13
+    ],
+    [
+     12.6,
+     947.9,
+     10.6
+    ]
+   ]
+  },
+  "history-zoom.gap.n": {
+   "before": 163,
+   "after": 163,
+   "runs": [
+    [
+     163,
+     164,
+     162
+    ],
+    [
+     163,
+     162,
+     164
+    ]
+   ]
+  },
+  "history-zoom.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-zoom.gap.p95": {
+   "before": 17,
+   "after": 17,
+   "runs": [
+    [
+     17,
+     17.1,
+     17
+    ],
+    [
+     17.1,
+     17,
+     16.9
+    ]
+   ]
+  },
+  "history-zoom.gap.p99": {
+   "before": 17.4,
+   "after": 17.3,
+   "runs": [
+    [
+     17.4,
+     17.4,
+     17.3
+    ],
+    [
+     17.3,
+     17.3,
+     17.2
+    ]
+   ]
+  },
+  "history-zoom.gap.max": {
+   "before": 17.4,
+   "after": 17.3,
+   "runs": [
+    [
+     17.5,
+     17.4,
+     17.3
+    ],
+    [
+     17.3,
+     34.1,
+     17.3
+    ]
+   ]
+  },
+  "history-zoom.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     1,
+     0
+    ]
+   ]
+  },
+  "history-zoom.frames": {
+   "before": 163,
+   "after": 163,
+   "runs": [
+    [
+     163,
+     164,
+     162
+    ],
+    [
+     163,
+     162,
+     164
+    ]
+   ]
+  },
+  "history-zoom.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-zoom.cpuPerFrame": {
+   "before": 1.42,
+   "after": 1.77,
+   "runs": [
+    [
+     1.56,
+     1.4,
+     1.42
+    ],
+    [
+     1.81,
+     1.59,
+     1.77
+    ]
+   ]
+  },
+  "history-wheel.ms": {
+   "before": 12385.31,
+   "after": 12505.05,
+   "runs": [
+    [
+     12385.31,
+     12080.46,
+     12404.48
+    ],
+    [
+     12485.68,
+     12520.8,
+     12505.05
+    ]
+   ]
+  },
+  "history-wheel.passed": {
+   "before": 758,
+   "after": 2403.85,
+   "runs": [
+    [
+     758,
+     758,
+     758
+    ],
+    [
+     2403.85,
+     2403.85,
+     2403.85
+    ]
+   ]
+  },
+  "history-wheel.blank.count": {
+   "before": 1,
+   "after": 0,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.blank.ms": {
+   "before": 9532.3,
+   "after": 0,
+   "runs": [
+    [
+     9532.3,
+     9249.5,
+     9566.2
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.blank.longest": {
+   "before": 9532.3,
+   "after": 0,
+   "runs": [
+    [
+     9532.3,
+     9249.5,
+     9566.2
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.cold.count": {
+   "before": 1,
+   "after": 0,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.cold.ms": {
+   "before": 1000,
+   "after": 0,
+   "runs": [
+    [
+     1000.6,
+     1000,
+     999.3
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.cold.longest": {
+   "before": 1000,
+   "after": 0,
+   "runs": [
+    [
+     1000.6,
+     1000,
+     999.3
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.requests": {
+   "before": 1,
+   "after": 3,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "history-wheel.barsLoaded": {
+   "before": 494,
+   "after": 2151,
+   "runs": [
+    [
+     494,
+     494,
+     494
+    ],
+    [
+     2151,
+     2148,
+     2151
+    ]
+   ]
+  },
+  "history-wheel.unusedBars": {
+   "before": 359,
+   "after": 371,
+   "runs": [
+    [
+     359,
+     359,
+     359
+    ],
+    [
+     371,
+     368,
+     371
+    ]
+   ]
+  },
+  "history-wheel.arrival.n": {
+   "before": 1,
+   "after": 3,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "history-wheel.arrival.median": {
+   "before": 15.7,
+   "after": 13.4,
+   "runs": [
+    [
+     16.4,
+     15.7,
+     15.6
+    ],
+    [
+     14,
+     10.7,
+     13.4
+    ]
+   ]
+  },
+  "history-wheel.arrival.p95": {
+   "before": 15.7,
+   "after": 61.2,
+   "runs": [
+    [
+     16.4,
+     15.7,
+     15.6
+    ],
+    [
+     47.7,
+     61.2,
+     61.3
+    ]
+   ]
+  },
+  "history-wheel.arrival.max": {
+   "before": 15.7,
+   "after": 61.2,
+   "runs": [
+    [
+     16.4,
+     15.7,
+     15.6
+    ],
+    [
+     47.7,
+     61.2,
+     61.3
+    ]
+   ]
+  },
+  "history-wheel.gap.n": {
+   "before": 786,
+   "after": 793,
+   "runs": [
+    [
+     786,
+     767,
+     788
+    ],
+    [
+     792,
+     794,
+     793
+    ]
+   ]
+  },
+  "history-wheel.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-wheel.gap.p95": {
+   "before": 17.2,
+   "after": 17.2,
+   "runs": [
+    [
+     17.2,
+     17.2,
+     17.2
+    ],
+    [
+     17.3,
+     17.2,
+     17.2
+    ]
+   ]
+  },
+  "history-wheel.gap.p99": {
+   "before": 17.3,
+   "after": 17.4,
+   "runs": [
+    [
+     17.3,
+     17.3,
+     17.4
+    ],
+    [
+     17.4,
+     17.4,
+     17.3
+    ]
+   ]
+  },
+  "history-wheel.gap.max": {
+   "before": 17.4,
+   "after": 17.4,
+   "runs": [
+    [
+     17.4,
+     35.07,
+     17.4
+    ],
+    [
+     17.5,
+     17.4,
+     17.4
+    ]
+   ]
+  },
+  "history-wheel.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.frames": {
+   "before": 786,
+   "after": 793,
+   "runs": [
+    [
+     786,
+     767,
+     788
+    ],
+    [
+     792,
+     794,
+     793
+    ]
+   ]
+  },
+  "history-wheel.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-wheel.cpuPerFrame": {
+   "before": 1.03,
+   "after": 1.61,
+   "runs": [
+    [
+     1.03,
+     1,
+     1.03
+    ],
+    [
+     1.62,
+     1.57,
+     1.61
+    ]
+   ]
+  },
+  "history-20ind.ms": {
+   "before": 9802.98,
+   "after": 9815.35,
+   "runs": [
+    [
+     9802.98,
+     9831.3,
+     9794.39
+    ],
+    [
+     9801.58,
+     9815.35,
+     9826.96
+    ]
+   ]
+  },
+  "history-20ind.passed": {
+   "before": 1775.72,
+   "after": 1775.72,
+   "runs": [
+    [
+     1775.72,
+     1775.72,
+     1775.72
+    ],
+    [
+     1775.72,
+     1775.72,
+     1775.72
+    ]
+   ]
+  },
+  "history-20ind.blank.count": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.blank.ms": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.blank.longest": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.cold.count": {
+   "before": 11,
+   "after": 0,
+   "runs": [
+    [
+     11,
+     11,
+     11
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.cold.ms": {
+   "before": 1583.4,
+   "after": 0,
+   "runs": [
+    [
+     1583.4,
+     1616.9,
+     1567.6
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.cold.longest": {
+   "before": 566.6,
+   "after": 0,
+   "runs": [
+    [
+     566.6,
+     566.7,
+     566.5
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.requests": {
+   "before": 25,
+   "after": 6,
+   "runs": [
+    [
+     25,
+     25,
+     25
+    ],
+    [
+     6,
+     6,
+     6
+    ]
+   ]
+  },
+  "history-20ind.barsLoaded": {
+   "before": 3009,
+   "after": 4314,
+   "runs": [
+    [
+     3009,
+     3009,
+     3009
+    ],
+    [
+     4332,
+     4314,
+     4306
+    ]
+   ]
+  },
+  "history-20ind.unusedBars": {
+   "before": 432,
+   "after": 1005,
+   "runs": [
+    [
+     432,
+     432,
+     432
+    ],
+    [
+     1014,
+     1005,
+     1001
+    ]
+   ]
+  },
+  "history-20ind.arrival.n": {
+   "before": 12,
+   "after": 3,
+   "runs": [
+    [
+     12,
+     12,
+     12
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "history-20ind.arrival.median": {
+   "before": 13.4,
+   "after": 25.3,
+   "runs": [
+    [
+     13.4,
+     17,
+     13.2
+    ],
+    [
+     25.3,
+     27.1,
+     24
+    ]
+   ]
+  },
+  "history-20ind.arrival.p95": {
+   "before": 20.9,
+   "after": 128.4,
+   "runs": [
+    [
+     20.7,
+     23.8,
+     20.9
+    ],
+    [
+     182.4,
+     83,
+     128.4
+    ]
+   ]
+  },
+  "history-20ind.arrival.max": {
+   "before": 20.9,
+   "after": 128.4,
+   "runs": [
+    [
+     20.7,
+     23.8,
+     20.9
+    ],
+    [
+     182.4,
+     83,
+     128.4
+    ]
+   ]
+  },
+  "history-20ind.gap.n": {
+   "before": 630,
+   "after": 631,
+   "runs": [
+    [
+     630,
+     632,
+     630
+    ],
+    [
+     631,
+     631,
+     633
+    ]
+   ]
+  },
+  "history-20ind.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-20ind.gap.p95": {
+   "before": 17.1,
+   "after": 17,
+   "runs": [
+    [
+     17.1,
+     16.9,
+     17.1
+    ],
+    [
+     17,
+     17,
+     17.1
+    ]
+   ]
+  },
+  "history-20ind.gap.p99": {
+   "before": 17.3,
+   "after": 17.2,
+   "runs": [
+    [
+     17.3,
+     17,
+     17.3
+    ],
+    [
+     17.2,
+     17.2,
+     17.2
+    ]
+   ]
+  },
+  "history-20ind.gap.max": {
+   "before": 17.4,
+   "after": 17.3,
+   "runs": [
+    [
+     33.87,
+     17.2,
+     17.4
+    ],
+    [
+     17.2,
+     17.3,
+     17.4
+    ]
+   ]
+  },
+  "history-20ind.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     1,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.frames": {
+   "before": 630,
+   "after": 631,
+   "runs": [
+    [
+     630,
+     632,
+     630
+    ],
+    [
+     631,
+     631,
+     633
+    ]
+   ]
+  },
+  "history-20ind.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-20ind.cpuPerFrame": {
+   "before": 4.12,
+   "after": 3.55,
+   "runs": [
+    [
+     4.11,
+     5.86,
+     4.12
+    ],
+    [
+     3.55,
+     3.59,
+     3.5
+    ]
+   ]
+  },
+  "history-1W.ms": {
+   "before": 4206.94,
+   "after": 4201.96,
+   "runs": [
+    [
+     4191.04,
+     4209.64,
+     4206.94
+    ],
+    [
+     4192,
+     4205.81,
+     4201.96
+    ]
+   ]
+  },
+  "history-1W.passed": {
+   "before": 761.02,
+   "after": 761.02,
+   "runs": [
+    [
+     761.02,
+     761.02,
+     761.02
+    ],
+    [
+     761.02,
+     761.02,
+     761.02
+    ]
+   ]
+  },
+  "history-1W.blank.count": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.blank.ms": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.blank.longest": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.cold.count": {
+   "before": 3,
+   "after": 0,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.cold.ms": {
+   "before": 316.4,
+   "after": 0,
+   "runs": [
+    [
+     316.6,
+     316.4,
+     300.4
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.cold.longest": {
+   "before": 116.7,
+   "after": 0,
+   "runs": [
+    [
+     116.7,
+     116.6,
+     117.3
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.requests": {
+   "before": 3,
+   "after": 1,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  "history-1W.barsLoaded": {
+   "before": 1912,
+   "after": 1912,
+   "runs": [
+    [
+     1912,
+     1912,
+     1912
+    ],
+    [
+     1912,
+     1912,
+     1912
+    ]
+   ]
+  },
+  "history-1W.unusedBars": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.arrival.n": {
+   "before": 3,
+   "after": 1,
+   "runs": [
+    [
+     3,
+     3,
+     3
+    ],
+    [
+     1,
+     1,
+     1
+    ]
+   ]
+  },
+  "history-1W.arrival.median": {
+   "before": 13.3,
+   "after": 9.7,
+   "runs": [
+    [
+     14,
+     13.1,
+     13.3
+    ],
+    [
+     7.6,
+     10.2,
+     9.7
+    ]
+   ]
+  },
+  "history-1W.arrival.p95": {
+   "before": 14.1,
+   "after": 9.7,
+   "runs": [
+    [
+     14.5,
+     13.6,
+     14.1
+    ],
+    [
+     7.6,
+     10.2,
+     9.7
+    ]
+   ]
+  },
+  "history-1W.arrival.max": {
+   "before": 14.1,
+   "after": 9.7,
+   "runs": [
+    [
+     14.5,
+     13.6,
+     14.1
+    ],
+    [
+     7.6,
+     10.2,
+     9.7
+    ]
+   ]
+  },
+  "history-1W.gap.n": {
+   "before": 295,
+   "after": 295,
+   "runs": [
+    [
+     295,
+     295,
+     295
+    ],
+    [
+     294,
+     296,
+     295
+    ]
+   ]
+  },
+  "history-1W.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-1W.gap.p95": {
+   "before": 17,
+   "after": 16.9,
+   "runs": [
+    [
+     17.1,
+     17,
+     17
+    ],
+    [
+     16.9,
+     17.1,
+     16.9
+    ]
+   ]
+  },
+  "history-1W.gap.p99": {
+   "before": 17.3,
+   "after": 17.3,
+   "runs": [
+    [
+     17.4,
+     17.2,
+     17.3
+    ],
+    [
+     17.2,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "history-1W.gap.max": {
+   "before": 17.4,
+   "after": 17.4,
+   "runs": [
+    [
+     17.4,
+     17.2,
+     33.23
+    ],
+    [
+     17.3,
+     17.4,
+     33.29
+    ]
+   ]
+  },
+  "history-1W.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     0,
+     0,
+     1
+    ]
+   ]
+  },
+  "history-1W.frames": {
+   "before": 295,
+   "after": 295,
+   "runs": [
+    [
+     295,
+     295,
+     295
+    ],
+    [
+     294,
+     296,
+     295
+    ]
+   ]
+  },
+  "history-1W.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1W.cpuPerFrame": {
+   "before": 2.4,
+   "after": 2.17,
+   "runs": [
+    [
+     2.28,
+     2.67,
+     2.4
+    ],
+    [
+     2.18,
+     2.17,
+     2.15
+    ]
+   ]
+  },
+  "history-5m.ms": {
+   "before": 10001.23,
+   "after": 10020.07,
+   "runs": [
+    [
+     9992.97,
+     10001.23,
+     10021.52
+    ],
+    [
+     10035.43,
+     10020.07,
+     10017.92
+    ]
+   ]
+  },
+  "history-5m.passed": {
+   "before": 3044.1,
+   "after": 3044.1,
+   "runs": [
+    [
+     3044.1,
+     3044.1,
+     3044.1
+    ],
+    [
+     3044.1,
+     3044.1,
+     3044.1
+    ]
+   ]
+  },
+  "history-5m.blank.count": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.blank.ms": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.blank.longest": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.cold.count": {
+   "before": 2,
+   "after": 0,
+   "runs": [
+    [
+     2,
+     1,
+     2
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.cold.ms": {
+   "before": 300,
+   "after": 0,
+   "runs": [
+    [
+     300,
+     116,
+     300
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.cold.longest": {
+   "before": 183.3,
+   "after": 0,
+   "runs": [
+    [
+     183.3,
+     116,
+     183.4
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.requests": {
+   "before": 13,
+   "after": 3,
+   "runs": [
+    [
+     13,
+     12,
+     13
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "history-5m.barsLoaded": {
+   "before": 7669,
+   "after": 9894,
+   "runs": [
+    [
+     7669,
+     7669,
+     7669
+    ],
+    [
+     9894,
+     9894,
+     9879
+    ]
+   ]
+  },
+  "history-5m.unusedBars": {
+   "before": 615,
+   "after": 1473,
+   "runs": [
+    [
+     615,
+     615,
+     615
+    ],
+    [
+     1473,
+     1473,
+     1473
+    ]
+   ]
+  },
+  "history-5m.arrival.n": {
+   "before": 13,
+   "after": 3,
+   "runs": [
+    [
+     13,
+     12,
+     13
+    ],
+    [
+     3,
+     3,
+     3
+    ]
+   ]
+  },
+  "history-5m.arrival.median": {
+   "before": 13.7,
+   "after": 59.9,
+   "runs": [
+    [
+     13.7,
+     13.4,
+     13.8
+    ],
+    [
+     76.3,
+     59.9,
+     59.5
+    ]
+   ]
+  },
+  "history-5m.arrival.p95": {
+   "before": 16.1,
+   "after": 61.4,
+   "runs": [
+    [
+     16.1,
+     16,
+     17.1
+    ],
+    [
+     76.3,
+     60.4,
+     61.4
+    ]
+   ]
+  },
+  "history-5m.arrival.max": {
+   "before": 16.1,
+   "after": 61.4,
+   "runs": [
+    [
+     16.1,
+     16,
+     17.1
+    ],
+    [
+     76.3,
+     60.4,
+     61.4
+    ]
+   ]
+  },
+  "history-5m.gap.n": {
+   "before": 642,
+   "after": 643,
+   "runs": [
+    [
+     642,
+     642,
+     644
+    ],
+    [
+     644,
+     643,
+     643
+    ]
+   ]
+  },
+  "history-5m.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-5m.gap.p95": {
+   "before": 17,
+   "after": 17,
+   "runs": [
+    [
+     17,
+     17,
+     17
+    ],
+    [
+     17,
+     17.1,
+     17
+    ]
+   ]
+  },
+  "history-5m.gap.p99": {
+   "before": 17.2,
+   "after": 17.3,
+   "runs": [
+    [
+     17.3,
+     17.2,
+     17.2
+    ],
+    [
+     17.2,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "history-5m.gap.max": {
+   "before": 17.3,
+   "after": 33.77,
+   "runs": [
+    [
+     17.4,
+     17.3,
+     17.3
+    ],
+    [
+     33.77,
+     17.5,
+     34.6
+    ]
+   ]
+  },
+  "history-5m.lateFrames": {
+   "before": 0,
+   "after": 1,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     1,
+     0,
+     1
+    ]
+   ]
+  },
+  "history-5m.frames": {
+   "before": 642,
+   "after": 643,
+   "runs": [
+    [
+     642,
+     642,
+     644
+    ],
+    [
+     644,
+     643,
+     643
+    ]
+   ]
+  },
+  "history-5m.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-5m.cpuPerFrame": {
+   "before": 2.97,
+   "after": 2.43,
+   "runs": [
+    [
+     2.8,
+     2.97,
+     3.04
+    ],
+    [
+     2.48,
+     2.43,
+     2.24
+    ]
+   ]
+  },
+  "history-1m.ms": {
+   "before": 10021.7,
+   "after": 10011.31,
+   "runs": [
+    [
+     10006.23,
+     10021.7,
+     10025.81
+    ],
+    [
+     10011.31,
+     10003.61,
+     10021.26
+    ]
+   ]
+  },
+  "history-1m.passed": {
+   "before": 3001.45,
+   "after": 3044.1,
+   "runs": [
+    [
+     3001.45,
+     3001.53,
+     3000.37
+    ],
+    [
+     3044.1,
+     3044.1,
+     3044.1
+    ]
+   ]
+  },
+  "history-1m.blank.count": {
+   "before": 1,
+   "after": 0,
+   "runs": [
+    [
+     1,
+     1,
+     1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.blank.ms": {
+   "before": 900.1,
+   "after": 0,
+   "runs": [
+    [
+     900.6,
+     900,
+     900.1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.blank.longest": {
+   "before": 900.1,
+   "after": 0,
+   "runs": [
+    [
+     900.6,
+     900,
+     900.1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.cold.count": {
+   "before": 11,
+   "after": 0,
+   "runs": [
+    [
+     11,
+     11,
+     11
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.cold.ms": {
+   "before": 3433.7,
+   "after": 0,
+   "runs": [
+    [
+     3433.7,
+     3417.4,
+     3433.8
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.cold.longest": {
+   "before": 633.4,
+   "after": 0,
+   "runs": [
+    [
+     633.2,
+     633.4,
+     650.4
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.requests": {
+   "before": 17,
+   "after": 4,
+   "runs": [
+    [
+     17,
+     17,
+     17
+    ],
+    [
+     4,
+     4,
+     4
+    ]
+   ]
+  },
+  "history-1m.barsLoaded": {
+   "before": 9264,
+   "after": 12765,
+   "runs": [
+    [
+     9264,
+     9264,
+     9263
+    ],
+    [
+     12765,
+     12765,
+     12765
+    ]
+   ]
+  },
+  "history-1m.unusedBars": {
+   "before": 592,
+   "after": 2109,
+   "runs": [
+    [
+     592,
+     592,
+     593
+    ],
+    [
+     2109,
+     2109,
+     2109
+    ]
+   ]
+  },
+  "history-1m.arrival.n": {
+   "before": 15,
+   "after": 4,
+   "runs": [
+    [
+     15,
+     15,
+     15
+    ],
+    [
+     4,
+     4,
+     4
+    ]
+   ]
+  },
+  "history-1m.arrival.median": {
+   "before": 14,
+   "after": 11,
+   "runs": [
+    [
+     14,
+     14,
+     14
+    ],
+    [
+     11,
+     10.5,
+     12.2
+    ]
+   ]
+  },
+  "history-1m.arrival.p95": {
+   "before": 281.7,
+   "after": 12.5,
+   "runs": [
+    [
+     281.7,
+     281.7,
+     281.6
+    ],
+    [
+     11.8,
+     12.5,
+     14.8
+    ]
+   ]
+  },
+  "history-1m.arrival.max": {
+   "before": 281.7,
+   "after": 12.5,
+   "runs": [
+    [
+     281.7,
+     281.7,
+     281.6
+    ],
+    [
+     11.8,
+     12.5,
+     14.8
+    ]
+   ]
+  },
+  "history-1m.gap.n": {
+   "before": 645,
+   "after": 643,
+   "runs": [
+    [
+     644,
+     645,
+     645
+    ],
+    [
+     643,
+     642,
+     645
+    ]
+   ]
+  },
+  "history-1m.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-1m.gap.p95": {
+   "before": 17.1,
+   "after": 17,
+   "runs": [
+    [
+     17.1,
+     17.1,
+     17
+    ],
+    [
+     17.1,
+     17,
+     17
+    ]
+   ]
+  },
+  "history-1m.gap.p99": {
+   "before": 17.2,
+   "after": 17.3,
+   "runs": [
+    [
+     17.3,
+     17.2,
+     17.2
+    ],
+    [
+     17.3,
+     17.2,
+     17.3
+    ]
+   ]
+  },
+  "history-1m.gap.max": {
+   "before": 17.4,
+   "after": 17.3,
+   "runs": [
+    [
+     17.4,
+     17.3,
+     17.4
+    ],
+    [
+     17.3,
+     17.3,
+     17.3
+    ]
+   ]
+  },
+  "history-1m.lateFrames": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.frames": {
+   "before": 645,
+   "after": 643,
+   "runs": [
+    [
+     644,
+     645,
+     645
+    ],
+    [
+     643,
+     642,
+     645
+    ]
+   ]
+  },
+  "history-1m.longTasks.n": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-1m.cpuPerFrame": {
+   "before": 3.07,
+   "after": 2.47,
+   "runs": [
+    [
+     3.07,
+     3,
+     3.23
+    ],
+    [
+     2.47,
+     2.54,
+     2.4
+    ]
+   ]
+  },
+  "history-deep20.ms": {
+   "before": 7707.68,
+   "after": 7699.42,
+   "runs": [
+    [
+     7678.89,
+     7707.68,
+     7737.95
+    ],
+    [
+     7744.03,
+     7688.77,
+     7699.42
+    ]
+   ]
+  },
+  "history-deep20.passed": {
+   "before": 6065.63,
+   "after": 6065.63,
+   "runs": [
+    [
+     6065.63,
+     6065.63,
+     6065.63
+    ],
+    [
+     6065.63,
+     6065.63,
+     6065.63
+    ]
+   ]
+  },
+  "history-deep20.blank.count": {
+   "before": 2,
+   "after": 0,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.blank.ms": {
+   "before": 716.7,
+   "after": 0,
+   "runs": [
+    [
+     700.2,
+     716.7,
+     716.8
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.blank.longest": {
+   "before": 533.4,
+   "after": 0,
+   "runs": [
+    [
+     516.7,
+     533.4,
+     533.4
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.cold.count": {
+   "before": 2,
+   "after": 0,
+   "runs": [
+    [
+     2,
+     2,
+     2
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.cold.ms": {
+   "before": 266.7,
+   "after": 0,
+   "runs": [
+    [
+     249.8,
+     266.7,
+     283.1
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.cold.longest": {
+   "before": 216.6,
+   "after": 0,
+   "runs": [
+    [
+     216.6,
+     216.6,
+     233.2
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.jumps": {
+   "before": 0,
+   "after": 0,
+   "runs": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0
+    ]
+   ]
+  },
+  "history-deep20.requests": {
+   "before": 22,
+   "after": 11,
+   "runs": [
+    [
+     22,
+     22,
+     22
+    ],
+    [
+     11,
+     9,
+     11
+    ]
+   ]
+  },
+  "history-deep20.barsLoaded": {
+   "before": 34596,
+   "after": 38864,
+   "runs": [
+    [
+     34596,
+     34602,
+     34473
+    ],
+    [
+     41010,
+     38538,
+     38864
+    ]
+   ]
+  },
+  "history-deep20.unusedBars": {
+   "before": 1350,
+   "after": 1662,
+   "runs": [
+    [
+     1350,
+     1350,
+     1322
+    ],
+    [
+     2208,
+     1584,
+     1662
+    ]
+   ]
+  },
+  "history-deep20.arrival.n": {
+   "before": 8,
+   "after": 5,
+   "runs": [
+    [
+     8,
+     8,
+     8
+    ],
+    [
+     5,
+     4,
+     5
+    ]
+   ]
+  },
+  "history-deep20.arrival.median": {
+   "before": 25.1,
+   "after": 60.7,
+   "runs": [
+    [
+     17.5,
+     25.1,
+     32.2
+    ],
+    [
+     54.6,
+     60.7,
+     62
+    ]
+   ]
+  },
+  "history-deep20.arrival.p95": {
+   "before": 58.9,
+   "after": 74,
+   "runs": [
+    [
+     43.3,
+     70.8,
+     58.9
+    ],
+    [
+     74,
+     68.7,
+     1551.1
+    ]
+   ]
+  },
+  "history-deep20.arrival.max": {
+   "before": 58.9,
+   "after": 74,
+   "runs": [
+    [
+     43.3,
+     70.8,
+     58.9
+    ],
+    [
+     74,
+     68.7,
+     1551.1
+    ]
+   ]
+  },
+  "history-deep20.gap.n": {
+   "before": 490,
+   "after": 498,
+   "runs": [
+    [
+     495,
+     479,
+     490
+    ],
+    [
+     500,
+     485,
+     498
+    ]
+   ]
+  },
+  "history-deep20.gap.median": {
+   "before": 16.7,
+   "after": 16.7,
+   "runs": [
+    [
+     16.7,
+     16.7,
+     16.7
+    ],
+    [
+     16.7,
+     16.7,
+     16.7
+    ]
+   ]
+  },
+  "history-deep20.gap.p95": {
+   "before": 16.9,
+   "after": 16.9,
+   "runs": [
+    [
+     16.9,
+     17,
+     16.9
+    ],
+    [
+     16.9,
+     16.9,
+     16.9
+    ]
+   ]
+  },
+  "history-deep20.gap.p99": {
+   "before": 33.4,
+   "after": 33.2,
+   "runs": [
+    [
+     33.3,
+     49.9,
+     33.4
+    ],
+    [
+     17.2,
+     33.4,
+     33.2
+    ]
+   ]
+  },
+  "history-deep20.gap.max": {
+   "before": 66.7,
+   "after": 50.1,
+   "runs": [
+    [
+     50.1,
+     66.7,
+     66.7
+    ],
+    [
+     50.1,
+     66.7,
+     50.1
+    ]
+   ]
+  },
+  "history-deep20.lateFrames": {
+   "before": 14,
+   "after": 6,
+   "runs": [
+    [
+     7,
+     20,
+     14
+    ],
+    [
+     5,
+     16,
+     6
+    ]
+   ]
+  },
+  "history-deep20.frames": {
+   "before": 490,
+   "after": 498,
+   "runs": [
+    [
+     495,
+     479,
+     490
+    ],
+    [
+     500,
+     485,
+     498
+    ]
+   ]
+  },
+  "history-deep20.longTasks.n": {
+   "before": 1,
+   "after": 1,
+   "runs": [
+    [
+     1,
+     2,
+     1
+    ],
+    [
+     0,
+     1,
+     1
+    ]
+   ]
+  },
+  "history-deep20.cpuPerFrame": {
+   "before": 8.45,
+   "after": 7.23,
+   "runs": [
+    [
+     7.24,
+     9.22,
+     8.45
+    ],
+    [
+     7.23,
+     7.59,
+     7.18
+    ]
+   ]
+  }
+ }
+}

@@ -1,3 +1,4 @@
+import { researchSources } from '../src/monitor/catalog.ts';
 import { metricSources } from '../src/metrics/metricSources.ts';
 // Reads what an answer of Eagle's own /api/ routes proves about each market data provider, for the Monitor.
 //
@@ -213,12 +214,17 @@ const FMP_FEEDS = {
 function fmpResearch({ params, status, data, headers, now }) {
   const feed = params.get('feed');
   if (status === 404 || !Object.hasOwn(FMP_FEEDS, feed ?? '')) return [];
-  if (status !== 200) return [/^fmp-(http-\d{3}|unavailable)$/.test(data.reason ?? '') ? signal('fmpResearch', 'error', 'upstream') : unknown('fmpResearch')];
+  const source = researchSources[feed];
+  if (status !== 200) {
+    const code = /^fmp-http-(\d{3})$/.exec(data.reason ?? '');
+    if (code) return [{...signal(source,'error','upstream'), code:Number(code[1])}];
+    return [data.reason === 'fmp-unavailable' ? signal(source,'error','upstream') : unknown(source)];
+  }
   const rows = data.source === 'FMP' ? list(data.data).filter(FMP_FEEDS[feed]) : [];
-  if (!rows.length) return [unknown('fmpResearch')];
+  if (!rows.length) return [unknown(source)];
   // The dates of a calendar are those of its events. Only the ratings date the data.
   const at = feed === 'ratings' ? newest(rows.map(row => instantOf(row.date)), now) : undefined;
-  return [feedSignal('fmpResearch', data, at, headers, now)];
+  return [feedSignal(source, data, at, headers, now)];
 }
 
 const BANKS = [['fed', 'Federal Reserve'], ['ecb', 'ECB']];

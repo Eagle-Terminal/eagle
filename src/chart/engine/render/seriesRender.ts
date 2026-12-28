@@ -17,8 +17,12 @@ export interface Frame {
   spacing: number
   /** x do centro da barra, em px CSS */
   x: (i: number) => number
+  /** os termos de `x`: `width − (right + (last − i) + 0,5) × spacing` */
+  time: { width: number; right: number; last: number; spacing: number }
   /** y do preço no painel, em px CSS (já com o topo do painel) */
   y: (price: number) => number
+  /** os termos de `y` quando ele é linear: `top + (hi − preço) / span × height` */
+  price: { top: number; hi: number; span: number; height: number } | null
   top: number
   bottom: number
 }
@@ -52,6 +56,30 @@ export function drawSeries(f: Frame, s: Series): void {
 }
 
 const D = (v: number, dpr: number) => Math.round(v * dpr)
+
+const opaque = new Map<string, boolean>()
+/** Cor sem transparência, onde retângulos sobrepostos dão o mesmo que a união deles. */
+function isOpaque(color: string): boolean {
+  let known = opaque.get(color)
+  if (known === undefined) {
+    if (opaque.size > 1000) opaque.clear()
+    opaque.set(color, (known = /^(#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{6}ff)|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))$/i.test(color)))
+  }
+  return known
+}
+
+/**
+ * Retângulos em pixels inteiros de uma cor. Um `fillRect` por retângulo dá os mesmos pixels do caminho único e custa bem
+ * menos na GPU: o navegador triangula um caminho com milhares de retângulos a cada quadro. O caminho fica para as cores
+ * translúcidas com sobreposição, onde somar retângulos escureceria o encontro deles.
+ */
+function rects(ctx: CanvasRenderingContext2D, color: string, separate: boolean, draw: (rect: (x: number, y: number, w: number, h: number) => void) => void): void {
+  ctx.fillStyle = color
+  if (separate || (!(ctx.globalAlpha < 1) && isOpaque(color))) return draw((x, y, w, h) => ctx.fillRect(x, y, w, h))
+  ctx.beginPath()
+  draw((x, y, w, h) => ctx.rect(x, y, w, h))
+  ctx.fill()
+}
 
 function up(s: Series, d: OhlcDatum, i: number): boolean {
   if (s.options.previousClose || s.type === 'hollowCandles') {
@@ -94,26 +122,23 @@ function drawBars(f: Frame, s: Series): void {
     tick = Math.max(1, Math.floor(f.spacing * 0.4 * dpr))
   }
   const groups = byColor(f, s, (d, i) => d.color ?? (up(s, d, i) ? upColor : downColor))
-  for (const [color, idx] of groups) {
-    ctx.fillStyle = color
-    ctx.beginPath()
+  for (const [color, idx] of groups) rects(ctx, color, false, (rect) => {
     for (const i of idx) {
       const d = s.data[i] as OhlcDatum
       const cx = D(f.x(i), dpr)
       const left = cx - (thick >> 1)
       // min/max: com Invert scale a máxima fica embaixo (8d8)
       const [yh, yl] = ordered(D(f.y(d.high), dpr), D(f.y(d.low), dpr))
-      ctx.rect(left, yh, thick, Math.max(1, yl - yh))
+      rect(left, yh, thick, Math.max(1, yl - yh))
       const yc = D(f.y(d.close), dpr) - (thick >> 1)
       if (s.type === 'classicHlc') {
-        ctx.rect(left - ((tick - thick) >> 1), yc, tick, thick)
+        rect(left - ((tick - thick) >> 1), yc, tick, thick)
       } else {
-        ctx.rect(left + thick, yc, tick, thick)
-        if (s.type === 'ohlc') ctx.rect(left - tick, D(f.y(d.open), dpr) - (thick >> 1), tick, thick)
+        rect(left + thick, yc, tick, thick)
+        if (s.type === 'ohlc') rect(left - tick, D(f.y(d.open), dpr) - (thick >> 1), tick, thick)
       }
     }
-    ctx.fill()
-  }
+  })
 }
 
 const ordered = (a: number, b: number): [number, number] => a <= b ? [a, b] : [b, a]
@@ -126,6 +151,19 @@ function drawCandles(f: Frame, s: Series): void {
   const wick = Math.max(1, Math.floor(dpr))
   if (body > 2 && (body - wick) % 2) body--
   const border = Math.max(1, Math.floor(dpr))
+  // x do centro e os quatro preços de cada vela em pixels, calculados uma vez para as três partes
+  const first = Math.max(0, f.from)
+  const count = Math.max(0, Math.min(f.to, s.data.length - 1) - first + 1)
+  const px = new Float64Array(count * 5)
+  for (let k = 0; k < count; k++) {
+    const d = s.data[first + k] as OhlcDatum
+    if (!(d.high >= d.low)) continue
+    px[k * 5] = D(f.x(first + k), dpr)
+    px[k * 5 + 1] = D(f.y(d.open), dpr)
+    px[k * 5 + 2] = D(f.y(d.close), dpr)
+    px[k * 5 + 3] = D(f.y(d.high), dpr)
+    px[k * 5 + 4] = D(f.y(d.low), dpr)
+  }
   for (const part of ['wick', 'body', 'border'] as const) {
     if (!s.options[`${part}Visible`]) continue
     const color = (d: OhlcDatum, i: number) => {
@@ -133,40 +171,37 @@ function drawCandles(f: Frame, s: Series): void {
       const base = rising ? upColor : downColor
       return d.color ?? (part === 'body' ? base : s.options[`${part}${rising ? 'Up' : 'Down'}Color`] ?? base)
     }
-    for (const [c, idx] of byColor(f, s, color)) {
-      ctx.fillStyle = c
-      ctx.beginPath()
+    for (const [c, idx] of byColor(f, s, color)) rects(ctx, c, false, (rect) => {
       for (const i of idx) {
-        const d = s.data[i] as OhlcDatum
-        const cx = D(f.x(i), dpr)
-        const yo = D(f.y(d.open), dpr)
-        const yc = D(f.y(d.close), dpr)
-        const top = Math.min(yo, yc)
-        const h = Math.max(1, Math.abs(yo - yc))
+        const at = (i - first) * 5
+        const cx = px[at]
+        const top = Math.min(px[at + 1], px[at + 2])
+        const h = Math.max(1, Math.abs(px[at + 1] - px[at + 2]))
         const left = cx - (body >> 1)
-        const [yh, yl] = ordered(D(f.y(d.high), dpr), D(f.y(d.low), dpr))
+        const yh = Math.min(px[at + 3], px[at + 4])
+        const yl = Math.max(px[at + 3], px[at + 4])
         const wl = cx - (wick >> 1)
         if (part === 'wick') {
           // p2a-04: sem corpo nem borda, a haste ocupa toda a máxima–mínima.
-          if (!s.options.bodyVisible && !s.options.borderVisible) ctx.rect(wl, yh, wick, Math.max(1, yl - yh))
+          if (!s.options.bodyVisible && !s.options.borderVisible) rect(wl, yh, wick, Math.max(1, yl - yh))
           else {
-            if (top > yh) ctx.rect(wl, yh, wick, top - yh)
-            if (yl > top + h) ctx.rect(wl, top + h, wick, yl - top - h)
+            if (top > yh) rect(wl, yh, wick, top - yh)
+            if (yl > top + h) rect(wl, top + h, wick, yl - top - h)
           }
         } else if (part === 'body') {
+          const d = s.data[i] as OhlcDatum
           if (hollow && d.close > d.open && body > 2 * border) continue
           const inset = s.options.borderVisible ? border : 0
-          if (body > 2 * inset && h > 2 * inset) ctx.rect(left + inset, top + inset, body - 2 * inset, h - 2 * inset)
-        } else if (body <= 2 * border || h <= 2 * border) ctx.rect(left, top, body, h)
+          if (body > 2 * inset && h > 2 * inset) rect(left + inset, top + inset, body - 2 * inset, h - 2 * inset)
+        } else if (body <= 2 * border || h <= 2 * border) rect(left, top, body, h)
         else {
-          ctx.rect(left, top, body, border)
-          ctx.rect(left, top + h - border, body, border)
-          ctx.rect(left, top + border, border, h - 2 * border)
-          ctx.rect(left + body - border, top + border, border, h - 2 * border)
+          rect(left, top, body, border)
+          rect(left, top + h - border, body, border)
+          rect(left, top + border, border, h - 2 * border)
+          rect(left + body - border, top + border, border, h - 2 * border)
         }
       }
-      ctx.fill()
-    }
+    })
   }
 }
 
@@ -207,12 +242,9 @@ function drawAggregated(f: Frame, s: Series): void {
       if (negative) push(negative.color ?? s.options.color, col.px, D(f.y(negative.value), dpr), base)
     }
   }
-  for (const [color, g] of groups) {
-    ctx.fillStyle = color
-    ctx.beginPath()
-    for (let k = 0; k < g.length; k += 3) ctx.rect(g[k], g[k + 1], 1, Math.max(1, g[k + 2] - g[k + 1]))
-    ctx.fill()
-  }
+  for (const [color, g] of groups) rects(ctx, color, false, (rect) => {
+    for (let k = 0; k < g.length; k += 3) rect(g[k], g[k + 1], 1, Math.max(1, g[k + 2] - g[k + 1]))
+  })
 }
 
 function drawColumns(f: Frame, s: Series): void {
@@ -231,17 +263,55 @@ function drawColumns(f: Frame, s: Series): void {
     if (!g) groups.set(c, (g = []))
     g.push(i)
   }
-  for (const [color, idx] of groups) {
-    ctx.fillStyle = color
-    ctx.beginPath()
+  // colunas vizinhas ficam a pelo menos `floor(spacing × dpr)` px: mais estreitas que isso, nunca se sobrepõem
+  const separate = w <= Math.floor(f.spacing * dpr)
+  for (const [color, idx] of groups) rects(ctx, color, separate, (rect) => {
     for (const i of idx) {
       const y = D(f.y((s.data[i] as ValueDatum).value), dpr)
       const cx = D(f.x(i), dpr)
-      ctx.rect(cx - (w >> 1), Math.min(y, base), w, Math.max(1, Math.abs(base - y)))
+      rect(cx - (w >> 1), Math.min(y, base), w, Math.max(1, Math.abs(base - y)))
     }
-    ctx.fill()
-  }
+  })
   ctx.restore()
+}
+
+/**
+ * x e y, em pixels do dispositivo, dos pontos `a`…`b` de uma série: `[x, y, x, y, …]`, com y NaN nos buracos. É a mesma
+ * conta de `f.x` e `f.y`, na mesma ordem, sem uma cadeia de chamadas por ponto. O vetor vale até a próxima chamada.
+ */
+let points = new Float64Array(8192)
+export function pointsOf(f: Frame, data: Series['data'], a: number, b: number): Float64Array {
+  const n = Math.max(0, b - a + 1)
+  if (points.length < 2 * n) points = new Float64Array(4 * n)
+  const { dpr, price } = f
+  const { width, right, last, spacing } = f.time
+  for (let k = 0; k < n; k++) {
+    const i = a + k
+    const v = (data[i] as ValueDatum).value
+    points[2 * k] = (width - (right + (last - i) + 0.5) * spacing) * dpr
+    points[2 * k + 1] = !Number.isFinite(v) ? NaN : price ? (price.top + ((price.hi - v) / price.span) * price.height) * dpr : f.y(v) * dpr
+  }
+  return points
+}
+
+/** Uma linha simples direto no contexto: um Path2D por linha e por quadro só serviria para ser traçado uma vez. */
+function strokePlain(f: Frame, s: Series): void {
+  const { ctx } = f
+  const a = Math.max(0, f.from - 1)
+  const b = Math.min(f.to + 1, s.data.length - 1)
+  const p = pointsOf(f, s.data, a, b)
+  ctx.beginPath()
+  let drawing = false
+  for (let k = 0, end = 2 * (b - a + 1); k < end; k += 2) {
+    const y = p[k + 1]
+    if (Number.isNaN(y)) drawing = false
+    else if (drawing) ctx.lineTo(p[k], y)
+    else {
+      ctx.moveTo(p[k], y)
+      drawing = true
+    }
+  }
+  strokeLine(f, s, null, linePaint(f, s))
 }
 
 /** Traça a linha (com buracos nos NaN); devolve o caminho para reaproveitar no preenchimento. */
@@ -287,7 +357,8 @@ function tracePath(f: Frame, s: Series, step: boolean): { path: Path2D | null; f
   return { path, first, lastX }
 }
 
-function strokeLine(f: Frame, s: Series, path: Path2D, color: string | CanvasGradient): void {
+/** Traça `path` ou, com `null`, o caminho aberto no contexto. */
+function strokeLine(f: Frame, s: Series, path: Path2D | null, color: string | CanvasGradient): void {
   const { ctx, dpr } = f
   ctx.strokeStyle = color
   ctx.lineWidth = s.options.lineWidth * dpr
@@ -299,10 +370,12 @@ function strokeLine(f: Frame, s: Series, path: Path2D, color: string | CanvasGra
     ctx.shadowColor = s.options.color
     ctx.shadowBlur = 6 * dpr // raio nosso; contraste observado, raio universal não medido
     ctx.globalAlpha = Math.min(1, s.options.glowOpacity)
-    ctx.stroke(path)
+    if (path) ctx.stroke(path)
+    else ctx.stroke()
     ctx.restore()
   }
-  ctx.stroke(path)
+  if (path) ctx.stroke(path)
+  else ctx.stroke()
   ctx.setLineDash([])
 }
 
@@ -317,17 +390,17 @@ function drawColoredLine(f: Frame, s: Series): boolean {
   for (let i = from; i <= last && !colored; i++) colored = !!(s.data[i] as ValueDatum).color
   if (!colored || typeof Path2D === 'undefined') return colored
   const paths = new Map<string, Path2D>()
-  const { dpr } = f
+  const at = pointsOf(f, s.data, from, last)
   let px = NaN
   let py = NaN
   for (let i = from; i <= last; i++) {
     const d = s.data[i] as ValueDatum
-    if (!Number.isFinite(d.value)) {
+    const x = at[2 * (i - from)]
+    const y = at[2 * (i - from) + 1]
+    if (Number.isNaN(y)) {
       px = NaN
       continue
     }
-    const x = f.x(i) * dpr
-    const y = f.y(d.value) * dpr
     if (!Number.isNaN(px)) {
       const c = d.color ?? s.options.color
       let p = paths.get(c)
@@ -343,7 +416,10 @@ function drawColoredLine(f: Frame, s: Series): boolean {
 }
 
 function drawLine(f: Frame, s: Series): void {
-  if (s.type === 'line' && drawColoredLine(f, s)) return
+  if (s.type === 'line') {
+    if (drawColoredLine(f, s)) return
+    if (!s.options.smoothing) return strokePlain(f, s)
+  }
   const { path } = tracePath(f, s, s.type === 'step')
   if (!path) return
   const paint = linePaint(f, s)

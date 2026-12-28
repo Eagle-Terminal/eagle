@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChartTemplates } from './ChartTemplates.tsx';
 import { BubbleChartPicker } from './BubbleChartPicker.tsx';
-import { historyPilot } from '../chart/historyPilot.ts';
 import { bubbleSourceGroups } from './bubbleChart.ts';
 import { HEAT_FIELDS, heatGroups, heatLayout, heatMapSymbols, heatMapView, isHeatField } from './heatMap.ts';
 import type { HeatField, HeatIndustry, HeatMapSettings, HeatMapView, HeatRect, HeatSector } from './heatMap.ts';
@@ -21,8 +20,8 @@ const format = (field: HeatField, value?: number) => value === undefined ? '—'
     field === 'DIVIDEND_YIELD' ? compact.format(value) + '%' : compact.format(value);
 
 export function HeatMapToolbar({ data, settings, onSettings }: HeatMapProps) {
-  const { options, view } = useMemo(() => heatMapView(data, settings, historyPilot), [data, settings]);
-  const fallback = useMemo(() => heatMapView(data, undefined, historyPilot).view, [data]);
+  const { options, view } = useMemo(() => heatMapView(data, settings, true), [data, settings]);
+  const fallback = useMemo(() => heatMapView(data, undefined, true).view, [data]);
   function update(patch: Partial<HeatMapView>) {
     onSettings({ view: { ...view, ...patch }, templates: settings?.templates });
   }
@@ -45,7 +44,7 @@ export function HeatMap({ data, settings, selected, selectSymbol, failed }: Omit
   selectSymbol: (ticker: string) => void;
   failed: boolean;
 }) {
-  const { source, view } = useMemo(() => heatMapView(data, settings, historyPilot), [data, settings]);
+  const { source, view } = useMemo(() => heatMapView(data, settings, true), [data, settings]);
   const groups = useMemo(() => {
     const symbols = heatMapSymbols(data, source);
     const priced = source?.kind === 'overview' ? symbols.filter(symbol => Number.isFinite(data.watchMetrics?.[symbol]?.PRICE)) : symbols;

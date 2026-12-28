@@ -78,7 +78,9 @@ export function createNewsRoute({
       }).finally(() => pending.delete(cacheKey)));
     }
     try {
-      return reply(200, { items: await pending.get(cacheKey) });
+      const fresh = { items: await pending.get(cacheKey) };
+      res.setHeader?.('X-Eagle-Source-Status','fresh');
+      return reply(200, fresh);
     } catch {
       if (!saved || Date.now() >= saved.until + 3_600_000) res.setHeader?.('X-Eagle-Source-Status', 'failed');
       return saved && Date.now() < saved.until + 3_600_000
