@@ -1,4 +1,5 @@
-import { cloneElement, useContext, useEffect, useMemo, useState } from 'react';
+import { cloneElement, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { paintPriceBars } from '../chart/priceSeries.ts';
 import { PreviewSettings } from './PreviewSettings.tsx';
 import { Switch } from '../chart/StudyFields.tsx';
 import { ChartView } from '../chart/engine/react/ChartView.tsx';
@@ -38,13 +39,26 @@ function inputFields(items: Parameter[], change: (item: Parameter, value: string
   });
 }
 
-function Study({ chart, code, input, report, compiled }: Pick<FrameProps, 'code' | 'report'> & {
+type PaintLayers = Map<string, (string | undefined)[]>;
+
+function Study({ chart, code, input, report, compiled, id, setPaint }: Pick<FrameProps, 'code' | 'report'> & {
   chart: Chart; input: BuilderPineMarket; compiled?: ReturnType<typeof compile>;
+  id: string; setPaint: Dispatch<SetStateAction<PaintLayers>>;
 }) {
   const { plan, error } = useMemo(() => compiled ?? compile(code), [code, compiled]);
   const response = usePine(code, plan, input, report);
   useEffect(() => { if (error) report?.({ pending: false, error }); }, [report, error]);
   const result = response?.result;
+  const colors = result?.barColors;
+  useEffect(() => {
+    if (!colors) return;
+    setPaint(previous => new Map(previous).set(id, colors));
+    return () => setPaint(previous => {
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
+  }, [colors, id, setPaint]);
   const [target, setTarget] = useState<Chart['panes'][number]>();
   useEffect(() => {
     if (!plan || !result) return;
@@ -78,6 +92,8 @@ function Study({ chart, code, input, report, compiled }: Pick<FrameProps, 'code'
 export default function IndicatorFrame({ code, header, report, projects, revision }: FrameProps & { projects: Project[]; revision: number }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [chart, setChart] = useState<Chart | null>(null);
+  const price = useRef<Chart['panes'][number]['series'][number] | null>(null);
+  const [paint, setPaint] = useState<PaintLayers>(new Map());
   const [override, setOverride] = useState<{ code: string; revision: number; source: string }>();
   const source = override?.code === code && override.revision === revision ? override.source : code;
   const dashboard = useContext(PreviewMarket);
@@ -109,12 +125,20 @@ export default function IndicatorFrame({ code, header, report, projects, revisio
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     chart.setGrid('grid', { horizontalStyle: 'dotted', verticalStyle: 'dotted' });
     const pane = chart.addPane({ratio:4, minHeight:0.3, marginTop:0.14});
-    pane.addSeries('candlestick', { upColor:'#26b59a', downColor:'#ed595d', lastValueBadge:true }).setData([...bars]);
+    price.current = pane.addSeries('candlestick', { upColor:'#26b59a', downColor:'#ed595d', lastValueBadge:true });
     chart.setTimes(bars.map(b => b.time));
     chart.setSpacing(6);
     chart.setRightMargin(5);
-    return () => { observer.disconnect(); chart.removePane(pane); };
+    return () => { price.current = null; observer.disconnect(); chart.removePane(pane); };
   }, [chart, bars]);
+  useEffect(() => {
+    if (!chart || !bars || !price.current) return;
+    const colors = ['', ...layers].flatMap(id => {
+      const layer = paint.get(id);
+      return layer ? [layer] : [];
+    });
+    price.current.setData(colors.length ? paintPriceBars(bars, colors) : [...bars]);
+  }, [chart, bars, layers, paint]);
   useEffect(() => {
     if (!chart || !volume || !bars) return;
     const pane = chart.addPane({ ratio:1, minHeight:0.1, format:'volume' });
@@ -148,9 +172,9 @@ export default function IndicatorFrame({ code, header, report, projects, revisio
     </div>
     {history.message && <div className="eb-controls" role="status">{history.message}
       {history.error && <button onClick={history.retry}>Retry</button>}</div>}
-    {chart && history.market && code && <Study key={revision} chart={chart} code={source} compiled={compiled} input={history.market} report={report}/>}
+    {chart && history.market && code && <Study key={revision} id="" setPaint={setPaint} chart={chart} code={source} compiled={compiled} input={history.market} report={report}/>}
     {chart && history.market && choices.filter(item => layers.includes(item.id)).map(item =>
-      <Study key={item.id} chart={chart} code={item.source} input={history.market!}/>)}
+      <Study key={item.id} id={item.id} setPaint={setPaint} chart={chart} code={item.source} input={history.market!}/>)}
     {!!bars && typeof ResizeObserver !== 'undefined' && typeof Worker !== 'undefined' &&
       <ChartView className="eb-chart" aria-label="Price chart" onChart={setChart}/>}
   </>;

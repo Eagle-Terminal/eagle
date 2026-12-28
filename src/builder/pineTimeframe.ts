@@ -73,7 +73,7 @@ export function expressionPlan(plan: Plan, expr: Node): Plan {
     if (node.op === 'security' || node.op === 'intrabar') fail('Consultas de intervalo aninhadas sem suporte.');
     if (node.op === 'call') {
       const name = node.name!;
-      if (/^(box|line|linefill|table|label|array)\.|^(plot|fill|plotshape|bgcolor|alertcondition)$/.test(name)) {
+      if (/^(box|line|linefill|table|label|array)\.|^(plot|fill|plotshape|bgcolor|barcolor|alertcondition)$/.test(name)) {
         fail('Use apenas cálculos em request.security.');
       }
       const fn = plan.functions.get(name);
