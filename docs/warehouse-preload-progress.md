@@ -5,7 +5,7 @@ Nada de produção: sem carga real, sem páginas reais da Alpaca, sem push, PR o
 
 ## Decisões de projeto
 
-1. **Cobertura.** O teto de uma sessão de bolsa é o fim do pós-mercado (20h, ou 17h no fechamento antecipado) enquanto o dia de Nova York não terminou; depois da meia-noite, o fim do dia. Nunca se declara além do que a consulta pediu. O gráfico aceita a série coberta até o pós-mercado, sem página extra; o trecho das 20h às 24h é completado na renovação seguinte.
+1. **Cobertura.** O teto de uma sessão de bolsa é o fim do pós-mercado (20h, ou 17h no fechamento antecipado). Vale a qualquer hora, também depois da meia-noite. Nunca se declara além do que a consulta pediu. O gráfico aceita a série coberta até o pós-mercado, sem página extra; o trecho das 20h às 24h é completado na renovação seguinte.
 2. **Cobertura antiga.** Tabela aditiva marca como "a confirmar" o trecho intradiário de bolsa desde 07/12/2026 às 20h. Barras e trechos não mudam, o gráfico não é afetado e só o armazém consulta de novo.
 3. **Identidade.** Registro com evidências (`server/instrumentIdentity.mjs`) define a data da listagem atual. O banco preserva as barras anteriores no lugar e deixa de servi-las. Casos não registrados (lacuna longa ou sequência longa de velas de preenchimento) param a ampliação daquele ativo e viram pendência.
 4. **Modos.** `initial` é uma autorização com identificador e fim registrado; `recurring` só executa fases recorrentes.
@@ -21,5 +21,6 @@ Nada de produção: sem carga real, sem páginas reais da Alpaca, sem push, PR o
 ## Etapas
 
 - [x] Worktree, dependências, leitura e linha de base
-- [ ] Cobertura · [ ] Identidade · [ ] Modos · [ ] Isolamento · [ ] Páginas · [ ] Monitor
-- [ ] Suíte completa, build, inventário · [ ] Simulação · [ ] Relatórios
+- [x] Cobertura `aa0dedb` · [x] Identidade `f657f2f` · [x] Modos `a665002` · [x] Isolamento `462fdb5` · [x] Monitor `7b09c07` · [x] Páginas `46bc81e`
+- [x] Suíte completa (1.596, 0 falhas), build, inventário · [x] Simulação · [x] Relatórios
+- [ ] Revisão independente do Codex · [ ] Backup, publicação e carga, só com autorização do proprietário
