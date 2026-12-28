@@ -29,9 +29,9 @@ export function PublicLibrary({ projects, openBuilder, openSaved, openCopy, edit
   const [removing, setRemoving] = useState<string>();
   const remove = actions.removeUnavailable;
   const hasUnavailable = !!remove && !!view.unavailable?.length;
-  const unavailable = hasUnavailable && filters.view === 'Installed' && !filters.source
+  const unavailable = hasUnavailable && filters.view === 'Installed'
     ? (view.unavailable ?? []).filter(i => (!filters.type || i.type === filters.type) &&
-      (!filters.section || i.section === filters.section) && normalizeSearch(i.name).includes(normalizeSearch(filters.query)))
+      normalizeSearch(i.name).includes(normalizeSearch(filters.query)))
     : [];
   const removal = unavailable.find(i => i.publicationId === removing);
   const installedIds = Object.keys(view.installed);
@@ -68,7 +68,7 @@ export function PublicLibrary({ projects, openBuilder, openSaved, openCopy, edit
   return <section className="eb-builder el-library" aria-label="Public Library">
     <div className="eb-workbench el-workbench" data-expanded={expanded && !!item} data-reading={reading && !!item}>
       <div className="eb-start el-navigation">
-        <LibrarySidebar view={filters.view} onView={view => change({ view, source: undefined })}/>
+        <LibrarySidebar view={filters.view} onView={view => change({ view })}/>
       </div>
       <div className="el-main">
         <div className="el-results">

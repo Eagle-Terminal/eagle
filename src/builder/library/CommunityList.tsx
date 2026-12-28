@@ -1,13 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
-import { APP_SECTIONS, sectionLabel } from '../../dashboard/catalog.ts';
+import { sectionLabel } from '../../dashboard/catalog.ts';
 import { SearchField } from '../../dashboard/SearchField.tsx';
 import { Icon } from '../BuilderToolbar.tsx';
 import { kinds, type Project } from '../scripts.ts';
 import { LibraryIcon } from './LibraryIcon.tsx';
-import { LibraryMenu } from './LibraryMenu.tsx';
 import type { LibraryView, UnavailableInstallation } from './libraryStore.ts';
 import { PublicationThumbnail } from './PublicationThumbnail.tsx';
-import { librarySorts, type Filters, type Publication } from './publications.ts';
+import type { Filters, Publication } from './publications.ts';
 import '../builder-start.css';
 import './community-list.css';
 
@@ -26,20 +25,7 @@ type Props = {
 };
 
 const count = new Intl.NumberFormat('en-US');
-const types = [
-  { value: undefined, name: 'All types', icon: <LibraryIcon name="all"/> },
-  ...kinds.map(value => ({ value, name: value + 's', icon: <Icon name={value} size={14}/> })),
-];
-const categories = [
-  { value: undefined, name: 'All categories', caption: 'Categories', icon: <LibraryIcon name="all"/> },
-  ...APP_SECTIONS.map(value => ({ value, name: sectionLabel(value), icon: <LibraryIcon name="folder"/> })),
-];
-const sources = [
-  { value: undefined, name: 'All sources', caption: 'Source', icon: <LibraryIcon name="all"/> },
-  { value: 'open', name: 'Open source', icon: <Icon name="code" size={14}/> },
-  { value: 'protected', name: 'Protected source', icon: <LibraryIcon name="lock"/> },
-] as const;
-const sorts = librarySorts.map(value => ({ value, name: value }));
+const typeLabels = { Panel: 'Apps', Indicator: 'Indicators', Metric: 'Metrics' };
 
 export function CommunityList({ items, saved, selected, filters, emptyMessage, change, onSelect, onReset, unavailable, onRemove, loadCover }: Props) {
   const list = useRef<HTMLDivElement>(null);
@@ -49,7 +35,7 @@ export function CommunityList({ items, saved, selected, filters, emptyMessage, c
     const row = current.current;
     const container = list.current;
     if (!row || !container) return;
-    // Keep the selected publication visible after a filter or sort without scrolling the workspace.
+    // Keep the selected publication visible without scrolling the workspace.
     const top = row.offsetTop;
     if (top < container.scrollTop) container.scrollTop = top;
     else if (top + row.offsetHeight > container.scrollTop + container.clientHeight) {
@@ -73,12 +59,10 @@ export function CommunityList({ items, saved, selected, filters, emptyMessage, c
       </svg>
     </SearchField>
     <div className="el-community-filters" role="group" aria-label="Filter publications">
-      <LibraryMenu label="Type" choices={types} value={filters.type} onChange={type => change({ type })}/>
-      <LibraryMenu label="Categories" choices={categories} value={filters.section} onChange={section => change({ section })}/>
-      {filters.view !== 'Saved' && <>
-        <LibraryMenu label="Source" choices={sources} value={filters.source} onChange={source => change({ source })}/>
-        <LibraryMenu label="Sort publications" choices={sorts} value={filters.sort} onChange={sort => change({ sort })} alignEnd/>
-      </>}
+      {kinds.map(type => <button key={type} type="button" aria-pressed={filters.type === type}
+        onClick={() => change({ type: filters.type === type ? undefined : type })}>
+        {typeLabels[type]}
+      </button>)}
     </div>
     <div className="eb-library-list el-publications" ref={list}>
       {saved.map(item =>
