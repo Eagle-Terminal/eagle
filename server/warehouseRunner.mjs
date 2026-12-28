@@ -25,11 +25,18 @@ const createMarkers = db => {
   const list = db.prepare("SELECT key, value FROM warehouse_runner WHERE key LIKE ? || '%' ORDER BY key");
   return { get: key => get.get(key)?.value, list: prefix => list.all(prefix) };
 };
+/** A stored load record; throws when it is not one, so that a damaged record never passes for a load, or for none. */
+function parseLoad(value) {
+  const load = JSON.parse(value);
+  if (!isLoadId(load?.id) || !['active', 'complete'].includes(load.state) || !Number.isFinite(load.startedAt)
+    || typeof load.sessions !== 'object' || load.sessions === null) throw new Error('Invalid warehouse load record');
+  return load;
+}
 /** The recorded initial loads of the whole catalog, oldest first. Only reads, and creates nothing when there is none. */
 export function readLoads(store) {
   return store.attach(db => {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warehouse_runner'").get()) return [];
-    return createMarkers(db).list('load|').filter(row => row.key.endsWith('|*')).map(row => JSON.parse(row.value))
+    return createMarkers(db).list('load|').filter(row => row.key.endsWith('|*')).map(row => parseLoad(row.value))
       .sort((a, b) => a.startedAt - b.startedAt);
   });
 }
@@ -76,7 +83,7 @@ export function createWarehouseRunner({
   const saveLoad = () => markers.set(loadKey(load.id), JSON.stringify(load));
   function openLoad() {
     const known = markers.get(loadKey(loadId)) ?? adoptLegacy();
-    if (known) return JSON.parse(known);
+    if (known) return parseLoad(known);
     // A new authorization over an earlier load also gives what that one could not solve another set of attempts.
     if (markers.list('load|').some(row => row.key.endsWith('|' + subset))) queue.retryFailed();
     const fresh = { id: loadId, version: policy.version, state: 'active', startedAt: now(), finishedAt: null, unresolved: null, pages: 0, sessions: {} };

@@ -64,8 +64,8 @@ test('the administrator gate forwards only the known fields of the snapshot, wit
   const ask = data => warehouseAdmin(env, 0, async () => Response.json(data));
   assert.equal((await ask(old)).mode, 'off');
   const load = { id: 'initial-1', state: 'complete' };
-  const answer = await ask({ ...old, configured: 'initial', activity: 'suspended', problem: 'capacity-missing', load, reviews: [], unverified: 2, secret: 'x' });
-  assert.deepEqual([answer.configured, answer.activity, answer.problem, answer.load, answer.unverified, answer.secret],
-    ['initial', 'suspended', 'capacity-missing', load, 2, undefined]);
+  const answer = await ask({ ...old, configured: 'initial', activity: 'suspended', problem: 'capacity-missing', load, loadUnavailable: false, reviews: [], unverified: 2, secret: 'x' });
+  assert.deepEqual([answer.configured, answer.activity, answer.problem, answer.load, answer.loadUnavailable, answer.unverified, answer.secret],
+    ['initial', 'suspended', 'capacity-missing', load, false, 2, undefined]);
   await assert.rejects(ask({ ...old, mode: 'other' }), /Invalid warehouse snapshot/);
 });

@@ -13,7 +13,7 @@ const text = (data: Partial<Snapshot>) => renderToStaticMarkup(<SnapshotView dat
 
 test('the panel tells the configured mode, what is running and the initial load apart', () => {
   for (const [data, ...expected] of [
-    [{}, 'Modo configurado · Desligado', 'Sem execução', 'Carga inicial nunca executada'],
+    [{ load: null }, 'Modo configurado · Desligado', 'Sem execução', 'Carga inicial nunca executada'],
     [{ configured: 'initial', mode: 'initial', activity: 'working', progress, load: { ...load, state: 'active', finishedAt: null } },
       'Modo configurado · Carga inicial', 'Processando', 'initial-1 · Em andamento'],
     [{ configured: 'initial', mode: 'initial', activity: 'complete', progress, load }, 'Concluída', 'initial-1 · Concluída', '3 tarefas sem solução'],
@@ -29,6 +29,19 @@ test('the panel tells the configured mode, what is running and the initial load 
   }
 });
 
+test('a load record that cannot be read is never shown as no load, nor as a suspension while work goes on', () => {
+  const unread = { load: null, loadUnavailable: true, problem: 'load-unread' };
+  for (const [activity, started] of [['off', 'Diagnóstico incompleto: '], ['working', 'Diagnóstico incompleto: '], ['suspended', 'Armazém suspenso: ']]) {
+    const shown = text({ ...unread, activity });
+    assert.ok(shown.includes(started + 'O registro da carga inicial não pôde ser lido.'), activity);
+    assert.ok(shown.includes('Carga inicial sem confirmação'));
+    assert.ok(!shown.includes('nunca executada'));
+    assert.equal(shown.includes('Armazém suspenso'), activity === 'suspended');
+  }
+});
+
 test('a service of an earlier version, without the newer fields, still renders', () => {
-  assert.ok(text({ mode: 'recurring', progress }).includes('Ativa'));
+  const shown = text({ mode: 'recurring', progress });
+  assert.ok(shown.includes('Ativa'));
+  assert.ok(shown.includes('não informada por esta versão') && !shown.includes('nunca executada'));
 });

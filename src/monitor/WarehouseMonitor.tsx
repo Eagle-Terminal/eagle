@@ -9,7 +9,7 @@ type Inventory = { at: number; offset: number; dailyCurrent: number; complete: n
 type Load = { id: string; state: string; startedAt: number; finishedAt: number | null; unresolved: number | null; pages: number };
 type Review = { symbol: string; kind: string; at: number; cut: number; before_time: number };
 export type Snapshot = {
-  configured?: string; activity?: string; problem?: string | null; load?: Load | null; reviews?: Review[]; unverified?: number;
+  configured?: string; activity?: string; problem?: string | null; load?: Load | null; loadUnavailable?: boolean; reviews?: Review[]; unverified?: number;
   now: number; mode: string; environment: string; rows: Metric[]; inventory: Inventory | null;
   capacity: { level: string; bytes?: number; free?: number; percent?: number; volume?: number };
   growth: { daily: number | null; monthly: number; days: number } | null;
@@ -39,10 +39,17 @@ const problems: Record<string, string> = {
   'database-missing': 'O armazém exige um banco em arquivo.',
   'slots-insufficient': 'O armazém exige pelo menos duas consultas simultâneas.',
   'queue-unavailable': 'A fila do armazém não pôde ser aberta.',
+  'load-unread': 'O registro da carga inicial não pôde ser lido.',
+  'queue-unread': 'O andamento da fila não pôde ser lido.',
+  'coverage-unread': 'As marcas de cobertura não puderam ser lidas.',
+  'reviews-unread': 'As pendências de identidade não puderam ser lidas.',
+  'growth-unread': 'As amostras de crescimento não puderam ser lidas.',
   'sqlite-11': 'O banco respondeu que há dados corrompidos. Verifique a integridade antes de qualquer carga.',
   'sqlite-13': 'O banco respondeu que o volume está cheio.',
   'sqlite-26': 'O arquivo do banco não foi reconhecido.',
 };
+// Only these activities say that the maintenance stopped; any other problem is of the diagnostics.
+const stopped = (activity?: string) => activity === 'suspended' || activity === 'failed';
 const label = (value: string) => labels[value] ?? value;
 const number = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const mb = (value?: number | null) => value == null ? '—' : number(value / 1e6) + ' MB';
@@ -68,13 +75,14 @@ export function SnapshotView({ data, page, change }: { data: Snapshot; page: num
       <div><dt>Páginas no último minuto</dt><dd>{ratio(traffic.totalPagesLastMinute, traffic.sharedLimit)}</dd>
         <small>Manutenção {ratio(traffic.pagesLastMinute, traffic.perMinute)}</small></div>
     </dl>
-    {problem && <p className="warehouseWarning" role="status">Armazém suspenso: {problems[problem] ?? 'erro interno (' + problem + ').'} Os gráficos continuam funcionando.</p>}
+    {problem && <p className="warehouseWarning" role="status">{stopped(data.activity) ? 'Armazém suspenso: ' : 'Diagnóstico incompleto: '}{problems[problem] ?? 'erro interno (' + problem + ').'} Os gráficos continuam funcionando.</p>}
     {!problem && capacity.level !== 'normal' && <p className="warehouseWarning">{capacity.level === 'unknown'
       ? 'Capacidade sem confirmação. A manutenção exige medição válida.' : capacity.level === 'suspend'
         ? 'Cargas de manutenção suspensas acima de 85%.' : 'Verifique o crescimento e a retenção antes de ampliar as cargas.'}</p>}
     <p>Volume contratado {mb(capacity.volume)} · Variação diária {mb(growth?.daily)} · Projeção em 30 dias {mb(growth?.monthly)}
       {growth ? ' com base em ' + growth.days + ' dias' : ' · Aguardando amostras'}</p>
-    <p>{load ? 'Carga inicial ' + load.id + ' · ' + label(load.state) + ' · Início ' + stamp(load.startedAt)
+    <p>{data.loadUnavailable ? 'Carga inicial sem confirmação: o registro não pôde ser lido'
+      : data.load === undefined ? 'Carga inicial não informada por esta versão do serviço' : load ? 'Carga inicial ' + load.id + ' · ' + label(load.state) + ' · Início ' + stamp(load.startedAt)
       + (load.finishedAt ? ' · Fim ' + stamp(load.finishedAt) : '') + ' · ' + number(load.pages) + ' páginas'
       + (load.unresolved ? ' · ' + number(load.unresolved) + ' tarefas sem solução' : '') : 'Carga inicial nunca executada'}</p>
     {unverified > 0 && <p>{number(unverified)} séries com cobertura noturna a confirmar na próxima manutenção</p>}

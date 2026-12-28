@@ -14,6 +14,6 @@ export async function warehouseAdmin(env, page, fetch = globalThis.fetch) {
   if (data?.environment !== environment || !Array.isArray(data.rows) || !data.traffic || !data.capacity ||
     !['off', 'initial', 'recurring'].includes(data.mode)) throw new Error('Invalid warehouse snapshot');
   // A service of an earlier version leaves the newer fields out.
-  const { now, mode, configured, activity, problem, load, reviews, unverified, capacity, traffic, runner, progress, inventory, rows, growth } = data;
-  return { now, mode, configured, activity, problem, load, reviews, unverified, capacity, traffic, runner, progress, inventory, rows, environment, growth };
+  const { now, mode, configured, activity, problem, load, loadUnavailable, reviews, unverified, capacity, traffic, runner, progress, inventory, rows, growth } = data;
+  return { now, mode, configured, activity, problem, load, loadUnavailable, reviews, unverified, capacity, traffic, runner, progress, inventory, rows, environment, growth };
 }

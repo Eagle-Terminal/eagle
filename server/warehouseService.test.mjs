@@ -146,6 +146,37 @@ test('the snapshot tells the mode, the activity and the load apart', async t => 
   assert.ok(clock && pilot);
 });
 
+test('a missing, damaged and valid load record are told apart, and damage alone is not a suspension', async t => {
+  const valid = { id: 'initial-1', version: 'w1', state: 'complete', startedAt: 5, finishedAt: 9, unresolved: 0, pages: 3, sessions: {} };
+  const put = (store, value) => store.attach(db => {
+    db.exec('CREATE TABLE IF NOT EXISTS warehouse_runner (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    db.prepare('INSERT OR REPLACE INTO warehouse_runner VALUES (?, ?)').run('load|initial-1|*', value);
+  });
+  const brief = ({ activity, problem, load, loadUnavailable }) => [activity, problem, load?.state ?? null, loadUnavailable];
+  const { store, service, chartWorks } = setup(t);
+  const off = service({ mode: 'off' });
+  assert.deepEqual(brief(off.snapshot()), ['off', null, null, false], 'no record');
+  for (const damaged of ['{bad-json', 'null', '{}', '"x"', JSON.stringify({ ...valid, state: 'other' }), JSON.stringify({ ...valid, sessions: null })]) {
+    put(store, damaged);
+    assert.deepEqual(brief(off.snapshot()), ['off', 'load-unread', null, true], damaged);
+    assert.doesNotMatch(JSON.stringify(off.snapshot()), /bad-json/);
+  }
+  // The maintenance does not need that record and goes on; the initial load does, and never writes over it.
+  const recurring = service();
+  recurring.start();
+  for (let i = 0; i < 100 && !recurring.snapshot().progress.total; i++) await sleep(5);
+  assert.deepEqual(brief(recurring.snapshot()).slice(1), ['load-unread', null, true]);
+  assert.ok(['working', 'yielding'].includes(recurring.snapshot().activity));
+  await recurring.stop();
+  const initial = service({ mode: 'initial' });
+  initial.start();
+  assert.deepEqual(brief(initial.snapshot()), ['suspended', 'queue-unavailable', null, true]);
+  assert.equal(store.attach(db => db.prepare('SELECT value FROM warehouse_runner WHERE key = ?').get('load|initial-1|*').value), JSON.stringify({ ...valid, sessions: null }));
+  await chartWorks('AAPL');
+  put(store, JSON.stringify(valid));
+  assert.deepEqual(brief(off.snapshot()), ['off', null, 'complete', false]);
+});
+
 test('both filesystem usage and file quota constrain maintenance, including WAL and SHM', () => {
   const check = (used, free = 100) => capacityOf({ path: 'db', volume: 100 },
     file => ({ size: file === 'db' ? used - 2 : 1 }), () => ({ blocks: 100, bsize: 1, bavail: free }));

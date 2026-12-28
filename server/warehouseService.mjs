@@ -123,22 +123,38 @@ export function warehouseService({ config, store, pilot, availableAfterMinutes, 
       try { runner?.start(); } catch (error) { startup = 'queue-unavailable'; log('Warehouse off: ' + internalCode(error)); }
     },
     stop: () => runner?.stop(),
-    /** Never throws because of the warehouse: a part that cannot be read is left out and named in `problem`. */
+    /**
+     * Never throws because of the warehouse: a part that cannot be read is left out and named in `problem`, which alone
+     * does not mean that the maintenance stopped (`activity` does). `loadUnavailable`: there may be a load, but its
+     * record cannot be read; without it, `load: null` means that none ever ran.
+     */
     snapshot() {
       const traffic = pilot.warehouseTraffic(), sample = measure();
       let unread;
-      const read = work => { try { return work(); } catch (error) { unread ??= internalCode(error); return undefined; } };
-      const status = runner?.status(), progress = runner ? read(() => runner.progress()) : undefined;
+      const read = (work, code, failed) => {
+        try { return work(); }
+        catch (error) {
+          const internal = internalCode(error);
+          unread ??= internal === 'internal-error' ? code : internal;
+          return failed;
+        }
+      };
+      const status = runner?.status(), progress = runner ? read(() => runner.progress(), 'queue-unread') : undefined;
       const activity = activityOf(status, progress, sample);
+      // Every part is read before `problem` is decided.
+      const summary = growth ? read(() => growth.summary(), 'growth-unread') ?? null : null;
+      const reviews = store ? read(() => store.review(), 'reviews-unread') ?? [] : [];
+      const unverified = store ? read(() => store.unverified().length, 'coverage-unread') ?? 0 : 0;
+      const UNREAD = {};
+      const recorded = status?.load ?? (store ? read(() => readLoads(store).at(-1), 'load-unread', UNREAD) : undefined);
+      const loadUnavailable = recorded === UNREAD;
       const problem = startup ?? status?.failure ?? unread ?? (runner && status.state === 'running' && !USABLE.has(sample.level)
         ? sample.level === 'suspend' ? 'capacity-full' : 'capacity-unread' : null);
       // The latest initial load, also after its mode was turned off. One left open by any other state is interrupted.
-      const recorded = status?.load ?? (store ? read(() => readLoads(store).at(-1)) : undefined);
-      const load = recorded && { ...recorded, state: recorded.state === 'active' && !['working', 'yielding', 'waiting'].includes(activity)
+      const load = !loadUnavailable && recorded && { ...recorded, state: recorded.state === 'active' && !['working', 'yielding', 'waiting'].includes(activity)
         || recorded.state === 'active' && config.mode !== 'initial' ? 'interrupted' : recorded.state };
-      return { mode: config.mode, configured: config.configured ?? config.mode, activity, problem, load: load ?? null,
-        reviews: (store && read(() => store.review())) ?? [], unverified: (store && read(() => store.unverified().length)) ?? 0,
-        capacity: sample, growth: (growth && read(() => growth.summary())) ?? null, runner: status, progress,
+      return { mode: config.mode, configured: config.configured ?? config.mode, activity, problem, load: load || null, loadUnavailable, reviews, unverified,
+        capacity: sample, growth: summary, runner: status, progress,
         traffic: { ...traffic.warehouse, pages: traffic.pagesByPriority.warehouse.pages,
           totalPagesLastMinute: traffic.pagesLastMinute, sharedLimit: traffic.perMinute } };
     },
