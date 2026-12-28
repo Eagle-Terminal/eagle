@@ -195,6 +195,32 @@ test('the overlap below the floor asks for the newest stored bars, and closed ho
   assert.equal(evaluateTask(task, store).done, true);
 }));
 
+test('an intraday window starts at the open of its oldest session, overnight included', () => withStore(store => {
+  const start = (instant, base, sessions, symbol = 'AAPL', using = store) => {
+    const market = symbol.includes('/') ? 'crypto' : 'stock';
+    const reduced = { ...policy, intraday: { ...policy.intraday, [market]: { ...policy.intraday[market], [base]: sessions } } };
+    const task = [...planTasks({ now: newYorkInstant(instant, 21 * 60), symbols: [symbol], policy: reduced, availableAfterMinutes: 30 })]
+      .find(item => item.phase === 'intraday' && item.interval === base);
+    const need = evaluateTask(task, using, reduced);
+    assert.equal(need.block.options.after, need.missing[0].start - 1);
+    assert.deepEqual(evaluateTask({ ...task, phase: 'validate' }, using, reduced).missing, need.missing, 'the validation wants the same');
+    return [new Date(need.missing[0].start * 1000).toISOString().slice(0, 16), need.estimatedBars * parseInt(base, 10)];
+  };
+  for (const base of ['1m', '5m', '30m']) {
+    assert.deepEqual(start('2026-12-29', base, 2), ['2026-12-27T21:00', 2760], 'Sunday night');
+    assert.deepEqual(start('2026-12-28', base, 2), ['2026-12-23T21:00', 2760], 'an early close, the holiday and the weekend between');
+    assert.deepEqual(start('2026-12-28', base, 1), ['2026-12-27T21:00', 1380]);
+    assert.deepEqual(start('2026-12-08', base, 2), ['2026-12-06T21:00', 2760], 'the first overnight session');
+    assert.deepEqual(start('2026-12-08', base, 3), ['2026-12-04T04:00', 3720], 'a window that starts before them');
+    assert.deepEqual(start('2026-12-04', base, 2), ['2026-12-03T04:00', 1920]);
+    assert.deepEqual(start('2026-12-28', base, 2, 'BTC/USD'), ['2026-12-27T00:00', 2880], 'UTC days');
+  }
+  // A listing inside the window: nothing before it is stored, so nothing before it is wanted.
+  const listed = date => ({ ...store, floor: () => at(date) });
+  assert.equal(start('2026-12-29', '5m', 5, 'AAPL', listed('2026-12-28'))[0], '2026-12-28T00:00');
+  assert.equal(start('2026-12-08', '5m', 5, 'AAPL', listed('2026-12-04'))[0], '2026-12-04T04:00');
+}));
+
 test('a dense two-session gap takes one pilot request and none afterwards', () => withStore(async store => {
   const instant = Date.parse('2026-12-23T02:00:00Z'); // December 22, 21:00 in New York.
   const minutes = ['2026-12-21', '2026-12-22'].flatMap(date =>

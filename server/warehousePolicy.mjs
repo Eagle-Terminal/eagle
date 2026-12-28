@@ -11,7 +11,7 @@ import { usRegularClose } from '../src/dashboard/marketSessions.ts';
 const words = text => Object.freeze(text.split(' '));
 
 export const DEFAULT_POLICY = Object.freeze({
-  version: 'w2', // Change it whenever a setting below changes: task ids carry it.
+  version: 'w3', // Change it whenever a setting below changes: task ids carry it.
   groups: Object.freeze({
     A: words('SNOW CSCO AAPL ZM IBM PLTR ASML MSFT QCOM INTC NVDA AVGO AMD MSTR ARM DIS T META GOOG NFLX SPCX GM MCD RACE SBUX GME AMZN BABA TSLA NKE KO WMT PFE AZN JNJ BRK.B V JPM BAC DB LMT RTX FDX GE BA XOM CVX TTE'),
     B: words('BTC/USD ETH/USD SOL/USD XRP/USD ADA/USD DOGE/USD LTC/USD BCH/USD DOT/USD UNI/USD XTZ/USD GRT/USD AVAX/USD AAVE/USD LINK/USD'),
@@ -167,16 +167,19 @@ export function floorStart(crypto, date, count) {
 
 // ---- Coverage ----
 
-/** Whether [start, end) holds any time in which the market has intraday bars. */
-function hasOpenTime(crypto, start, end) {
-  if (end <= start) return false;
-  if (crypto) return true;
-  for (let day = dateOf(start); day <= dateOf(end - 1 + NIGHT_OPEN); day = addDays(day, 1)) {
-    const open = dayStart(day) + (day >= NIGHT_SINCE ? -NIGHT_OPEN : PRE_MARKET);
-    if (nyClose(day) !== null && start < sessionBounds(false, day).end && end > open) return true;
+/** Chart time of a session's first intraday bars: midnight UTC for crypto; for stocks the overnight session of its eve,
+ * or the pre-market before there was one. Windows, block sizes and validation all start a session here. */
+const sessionOpen = (crypto, date) => dayStart(date) + (crypto ? 0 : date >= NIGHT_SINCE ? -NIGHT_OPEN : PRE_MARKET);
+
+/** The sessions with any open time in [start, end), oldest first. */
+function* openSessions(crypto, start, end) {
+  if (end <= start) return;
+  for (let day = dateOf(start); day <= dateOf(end - 1 + (crypto ? 0 : NIGHT_OPEN)); day = addDays(day, 1)) {
+    if (trades(crypto, day) && start < sessionBounds(crypto, day).end && end > sessionOpen(crypto, day)) yield day;
   }
-  return false;
 }
+/** Whether [start, end) holds any time in which the market has intraday bars. */
+const hasOpenTime = (crypto, start, end) => !openSessions(crypto, start, end).next().done;
 
 /** The parts of the half-open `target` not covered by `spans` (sorted by start, as the store returns them). */
 export function missingRanges(target, spans) {
@@ -251,9 +254,7 @@ function gapBars({ market, interval }, gap) {
   const first = Math.max(gap.start, HISTORY_START);
   if (interval === '1D') return Math.max(1, Math.ceil(gap.end / DAY) - Math.floor(first / DAY));
   let minutes = 0;
-  for (let day = dateOf(first); day <= dateOf(gap.end - 1); day = addDays(day, 1)) {
-    if (trades(crypto, day)) minutes += crypto ? 1440 : day >= NIGHT_SINCE ? 1380 : 960;
-  }
+  for (const day of openSessions(crypto, first, gap.end)) minutes += crypto ? 1440 : day >= NIGHT_SINCE ? 1380 : 960;
   return Math.ceil((minutes || (crypto ? 1440 : 960)) / Number.parseInt(interval, 10));
 }
 
@@ -278,9 +279,11 @@ function targetOf(task, spans, session, policy, store) {
   if (task.interval !== '1D') {
     const crypto = task.market === 'crypto';
     const count = policy.intraday[task.market][task.interval];
-    // Nothing trades before the pre-market: a midnight floor would leave a stock gap no request can fill.
-    const start = Math.max(floorStart(crypto, session.date, count), store.floor?.(task.key) ?? HISTORY_FLOOR);
-    return { start: start + (crypto ? 0 : PRE_MARKET), end: session.end };
+    // From the open of the oldest session: an earlier start would leave a gap no request can fill. A listing newer than
+    // that starts the window instead, and never before its own floor, below which nothing is stored.
+    const open = sessionOpen(crypto, dateOf(floorStart(crypto, session.date, count)));
+    const floor = store.floor?.(task.key) ?? HISTORY_FLOOR;
+    return { start: Math.max(open, floor && Math.max(floor, sessionOpen(crypto, dateOf(floor)))), end: session.end };
   }
   if (task.phase === 'daily-full' || task.phase === 'validate') return { start: HISTORY_FLOOR, end: session.end };
   // Incremental: everything above the oldest stored stretch, always including the closed session itself.
@@ -341,7 +344,7 @@ export function evaluateTask(task, store, policy = DEFAULT_POLICY) {
 }
 
 export const ESTIMATE_ASSUMPTIONS = Object.freeze([
-  'Bars are upper bounds: calendar days on 1D, full extended sessions (960 minutes) or UTC days on intraday bases.',
+  'Bars are upper bounds: calendar days on 1D, full sessions (960 minutes, 1,380 with the overnight one) or UTC days on intraday bases.',
   'Each task is measured against the store as it is now; phases sharing a series count the same bars more than once.',
   'Provider pages assume between one per block and the pilot limit of min(40, ceil(bars / 100) + 2) per block.',
   'Overlap bars, repeated fetches that confirm adjustments, retries and bars derived from finer bases are not counted.',
