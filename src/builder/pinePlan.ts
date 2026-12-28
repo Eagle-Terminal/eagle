@@ -33,7 +33,7 @@ const arrays = new Set('push pop shift unshift size get set remove clear sum avg
 const maps = new Set('put put_all get contains keys values size remove clear copy'.split(' '));
 const panelCalls = new Set(['metric','card','gauge','ranking','watchlist','scatter',...Object.keys(seriesViews)]);
 const builtins = new Set((
-  'indicator panel plot hline plotshape fill card gauge metric alertcondition nz na int float bool str.tostring color.new ' +
+  'indicator panel plot hline plotshape barcolor fill card gauge metric alertcondition nz na int float bool str.tostring color.new ' +
   'math.min math.max math.abs math.floor math.ceil math.round math.pow math.sqrt math.sum ' +
   'ta.atr ta.tr ta.sma ta.ema ta.rma ta.rsi ta.roc ta.change ta.lowest ta.highest ta.crossover ta.crossunder ta.cross ta.sum ta.stdev ' +
   'input input.int input.float input.bool input.source input.string input.color input.enum ' +
@@ -100,7 +100,7 @@ export function parsePine(code: string): Plan {
     types: new Map(), dynamic: /^\s*\/\/@version=6\s*$/m.test(code) };
   const isType = (name: string) => types.has(name) || name === 'matrix' || name === 'map' || plan.types.has(name);
   const itemType = (name:string) => isType(name) && !['map','array','matrix'].includes(name);
-  let at = 0, serial = 0, line = 1, drawings = false;
+  let at = 0, serial = 0, line = 1, drawings = false, paintsBars = false;
   const scopes = [new Set<string>()];
   const constants = new Map<string, Node>();
   const groupTitles = new Map<string, Node>();
@@ -242,7 +242,14 @@ export function parsePine(code: string): Plan {
             }
             argumentsOf(args,keys,depth);
             if (/^(box|line|label|table)\.new$/.test(token) || token === 'plotshape') drawings = true;
-            if (['alertcondition', 'plotshape'].includes(token) && indent) fail('Declare ' + token + ' no escopo global.');
+            if (['alertcondition', 'plotshape', 'barcolor'].includes(token) && indent) fail('Declare ' + token + ' no escopo global.');
+            if (token === 'barcolor') {
+              const params = ['color', 'offset', 'editable', 'show_last', 'title', 'display'];
+              const names = keys.map((key, i) => key || params[i]);
+              if (!names.includes('color') || names.some(key => !params.includes(key)) || new Set(names).size !== names.length)
+                fail('Confira os parâmetros de barcolor.');
+              paintsBars = true;
+            }
             if (token === 'plotshape' && (keys.filter(key => !key).length > 10 || keys.some(key => key &&
               !['series', 'title', 'style', 'location', 'color', 'offset', 'text', 'textcolor', 'editable', 'size'].includes(key)))) {
               fail('Opção de plotshape sem suporte.');
@@ -687,9 +694,10 @@ export function parsePine(code: string): Plan {
       }
     }
     if (plan.timeframe && drawings) fail('Para desenhos no gráfico, use request.security em vez de intervalo fixo no indicador.');
+    if (paintsBars && plan.panel) fail('Use barcolor somente em indicadores de gráfico.');
     if (!plan.outputs.length) {
-      if (!drawings || plan.panel) fail('Falta uma saída de gráfico ou painel.');
-      plan.outputs.push({ label: plan.title ?? 'Desenhos' });
+      if ((!drawings && !paintsBars) || plan.panel) fail('Falta uma saída de gráfico ou painel.');
+      plan.outputs.push({ label: plan.title ?? 'Desenhos', hidden: paintsBars });
       plan.overlay = true;
     }
     return plan;

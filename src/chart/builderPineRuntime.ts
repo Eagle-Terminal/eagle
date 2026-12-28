@@ -40,7 +40,7 @@ function toChart(plan: BuilderPinePlan, result: PineResult): BuilderPineReply {
     draw.labels.size || draw.lines.size || draw.boxes.size
     ? { draw, fills, series: fills.length ? result.series : [], colors: [], plotColors: [] } : undefined;
   return { overlay: plan.overlay, inputs: plan.inputs.map(input => input.value), graphics, output: {
-    lines, tables, references: [], fills: [], markers: [], texts: [], segments: [], boxes: [], bands: [],
+    lines, tables, barColors: result.barColors, references: [], fills: [], markers: [], texts: [], segments: [], boxes: [], bands: [],
   } };
 }
 
