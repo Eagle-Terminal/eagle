@@ -113,7 +113,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   const search = query.trim().toLowerCase();
   const matches = (label: string) => search.split(/\s+/).every(word => label.toLowerCase().includes(word));
   const termFor = (item: Shortcut) => {
-    if (item.key.startsWith('indicator:builder:')) return 'My indicators';
+    if (item.key.startsWith('indicator:builder:')) return 'Saved indicators';
     if (item.key.startsWith('indicator:')) {
       return Object.entries(indicatorGroups).find(([, members]) => members.some(id => 'indicator:' + id === item.key))?.[0] ?? '';
     }
@@ -121,7 +121,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
   };
   const results = shortcuts.filter(item => {
     if (!item.key.startsWith(groups[section])) return false;
-    const aliases = item.key.startsWith('indicator:builder:') ? 'Builder Pine' : '';
+    const aliases = item.key.startsWith('indicator:builder:') ? 'Builder Pine My indicators' : '';
     return matches(`${item.label} ${item.short} ${termFor(item)} ${aliases}`);
   });
   const drawingOptions = settings.drawings;
@@ -191,6 +191,10 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
         if (!items.length && (section !== 'Indicators' || !applied.length) && !(section === 'Timeframes' && timeframeDraft)) return null;
         return <section aria-label={section}>
           {section === 'Indicators' ? <>
+            {items.some(item => item.key.startsWith('indicator:builder:')) && <section aria-label="Saved indicators">
+              <h3>Saved indicators</h3>
+              {items.filter(item => item.key.startsWith('indicator:builder:')).map(render)}
+            </section>}
             {['Main chart', 'Subpanels'].map((label, index) => {
               const rows = applied.filter(item => paneIndicator(item) === Boolean(index));
               return rows.length > 0 && <section key={label} aria-label={label}>
@@ -204,7 +208,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
             {items.some(item => favorited(item.key)) && <section aria-label="Pinned indicators">
               <h3>Pinned indicators</h3>{items.filter(item => favorited(item.key)).map(render)}
             </section>}
-            {['My indicators', ...Object.keys(indicatorGroups), 'Other'].map(group => {
+            {[...Object.keys(indicatorGroups), 'Other'].map(group => {
               const entries = items.filter(item => (termFor(item) || 'Other') === group);
               const open = !!search || !collapsed.includes(group);
               return entries.length > 0 && <section key={group} aria-label={group}>

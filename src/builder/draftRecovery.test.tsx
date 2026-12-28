@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { act, Activity, useState } from 'react';
-import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
+import { act, useState } from 'react';
+import { byLabel, cleanup, click, render } from '../../test/render.mjs';
 import {
-  accountLocal, accountSession, clearAccountStorageScope, pauseAccountStorageScope, setAccountStorageScope,
+  accountLocal, accountSession, clearAccountStorageScope, setAccountStorageScope,
 } from '../accountStorage.ts';
 import { Builder } from './Builder.tsx';
 import { newScript, sessionKey } from './scripts.ts';
-import { libraryKey } from './library/libraryStore.ts';
+import { newPublishDraft } from './publishDraft.ts';
 
 const unlock = () => setAccountStorageScope('https://test.invalid', 'author');
 const file = newScript('Panel', [], 'function Panel() { return null }');
@@ -76,36 +76,29 @@ for (const action of ['failed save', 'successful save', 'delete']) {
   });
 }
 
-test('a same-account retry restores the publication form, its image and editor source', async t => {
-  const publish = t.mock.fn(async () => '1.0.0');
-  let toggle!: (hidden: boolean) => void;
-  function Workspace() {
-    const [hidden, setHidden] = useState(false);
-    toggle = setHidden;
-    return <Activity mode={hidden ? 'hidden' : 'visible'}>
-      <Builder projects={[]} storageError={false} onSave={async () => {}} onPublish={publish} />
-    </Activity>;
-  }
-  const { container } = await render(<Workspace />);
+test('Publish sends the current revision once, without a form or a private save', async t => {
+  const request = Promise.withResolvers<string>();
+  const publish = t.mock.fn(async () => request.promise);
+  const save = t.mock.fn(async () => {});
+  const { container } = await render(<Builder projects={[]} storageError={false} onSave={save} onPublish={publish} />);
   await click(byLabel('Publish'));
-  const image = byLabel('Custom thumbnail');
-  Object.defineProperty(image, 'files', { value: [new File([], 'cover.png', { type: 'image/png' })] });
-  await dispatch(image, new window.Event('change', { bubbles: true }));
-  const preview = () => container.querySelector<HTMLImageElement>('.eb-thumbnail-image img')?.src;
-  const original = preview();
-  assert.ok(original?.startsWith('blob:'));
-  await click([...container.querySelectorAll('[role=tab]')].find(item => item.textContent === 'Overview'));
-  const description = byLabel('Description');
-  Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(description, 'My overview');
-  await dispatch(description, new window.Event('input', { bubbles: true }));
-  pauseAccountStorageScope();
-  await act(async () => toggle(true));
-  unlock();
-  await act(async () => toggle(false));
-  assert.equal((byLabel('Description') as HTMLTextAreaElement).value, 'My overview');
-  assert.equal((byLabel('Source code') as HTMLTextAreaElement).value, file.source);
-  assert.ok(preview()?.startsWith('blob:'));
-  assert.notEqual(preview(), original);
-  assert.equal(publish.mock.callCount(), 0);
-  assert.equal(accountLocal.getItem(libraryKey), null);
+  assert.equal(container.querySelector('dialog'), null);
+  assert.equal((byLabel('Publish') as HTMLButtonElement).disabled, true);
+  assert.equal(publish.mock.callCount(), 1);
+  assert.equal(save.mock.callCount(), 0);
+  await act(async () => request.resolve('1.0.0'));
+  assert.match(container.textContent!, /Published v1.0.0/);
+});
+
+test('one-click updates preserve protected access and the original publication details', async t => {
+  const draft = { ...newPublishDraft(file), description: 'Original', protected: true };
+  const publish = t.mock.fn(async (_input: unknown) => '1.0.1');
+  const published = new Map([[file.id, { draft, version: '1.0.0' }]]);
+  await render(<Builder projects={[]} storageError={false} onSave={async () => {}} onPublish={publish} published={published}/>);
+  await click(byLabel('Publish'));
+  assert.equal(publish.mock.callCount(), 1);
+  assert.deepEqual(publish.mock.calls[0].arguments[0], {
+    file: { id: file.id, name: file.name, type: file.type, source: file.source, section: file.section },
+    draft, expectedVersion: '1.0.0', thumbnail: undefined,
+  });
 });

@@ -11,6 +11,7 @@ export type Publication = Project & {
   draft?: PublishDraft;
   thumbnail?: string;
   owned?: boolean;
+  projectId?: string;
   localOnly?: boolean;
   installs: number;
   stars: number;
@@ -22,7 +23,7 @@ export type Publication = Project & {
 };
 
 export type Filters = {
-  view: 'Explore' | 'Favorites' | 'Installed' | 'My publications';
+  view: 'Explore' | 'Saved' | 'Favorites' | 'Installed' | 'My publications';
   type?: Project['type'];
   section?: Project['section'];
   source?: 'open' | 'protected';
@@ -31,9 +32,22 @@ export type Filters = {
 };
 export const initialFilters: Filters = { view: 'Explore', query: '', sort: 'Trending' };
 
+export function searchSaved(filters: Filters, projects: Project[], catalog: readonly Publication[]) {
+  if (filters.source || (filters.view !== 'Saved' && filters.view !== 'Explore')) return [];
+  const published = new Set(catalog.map(item => item.projectId));
+  const terms = normalizeSearch(filters.query).split(/\s+/);
+  return projects.filter(item => {
+    if (filters.view === 'Explore' && published.has(item.id)) return false;
+    if (filters.type && item.type !== filters.type || filters.section && item.section !== filters.section) return false;
+    const text = normalizeSearch([item.name, item.type, sectionLabel(item.section), 'Saved Private'].join(' '));
+    return terms.every(term => text.includes(term));
+  });
+}
+
 export function searchPublications(filters: Filters, favorites: readonly string[], installed: readonly string[],
   catalog: readonly Publication[]) {
   const { view, type, section, source, query, sort } = filters;
+  if (view === 'Saved') return [];
   const terms = normalizeSearch(query).replaceAll('#', '').split(/\s+/);
   const items = catalog.filter(item => {
     if (view === 'Favorites' && !favorites.includes(item.id)) return false;

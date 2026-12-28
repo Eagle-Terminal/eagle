@@ -43,8 +43,7 @@ function GuideArticle({ type, description, instructions, legendTitle, legend, no
   </article>;
 }
 
-// Publish and the public overview render the same author-supplied content.
-export function DraftArticle({ draft, type }: { draft: PublishDraft; type: Publication['type'] }) {
+function DraftArticle({ draft, type }: { draft: PublishDraft; type: Publication['type'] }) {
   const legend = draft.legend.filter(entry => entry.name.trim() || entry.description.trim());
   return <GuideArticle type={type} description={draft.description} tags={draft.tags} instructions={draft.instructions}
     legendTitle={draft.legendTitle.trim() || 'Legend'}

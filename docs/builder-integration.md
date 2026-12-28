@@ -27,7 +27,7 @@ mais recente ao reabrir o Builder. A publicação continua separada.
 | Tipo | Onde encontrar | Comportamento |
 | --- | --- | --- |
 | Panel | Add Apps, na categoria escolhida | O mesmo ID atualiza as instâncias existentes. Remover de Add Apps preserva My Scripts. Salvar novamente reinstala o painel. |
-| Indicator | Gráfico → Indicators → My indicators | O gráfico guarda o ID do projeto e as configurações por instância. Favoritos, padrões e templates acompanham o projeto. |
+| Indicator | Gráfico → Indicators → Saved indicators | O gráfico guarda o ID do projeto e as configurações por instância. Favoritos, padrões e templates acompanham o projeto. |
 | Metric | Screener e colunas da watchlist → Saved metrics | A fórmula e suas dependências ficam disponíveis no dashboard ativo. Mudanças atualizam também os dashboards já vinculados. |
 
 - O Builder valida JSX editado em um worker descartável antes de instalar o
@@ -59,10 +59,12 @@ origem do navegador. As publicações e as ações do usuário ficam em
 Uma instalação antiga cuja publicação já não existe pode ser removida em
 **Installed**. A remoção preserva os scripts privados.
 
-1. Abra ou crie um script, confira o código e use **Publish**. Defina o nome
-   e o acesso em General e a descrição em Overview. Preview mostra o mesmo
-   artigo da Biblioteca. O acesso Open ou Protected fica fixo na primeira
-   versão. Use **Save** para manter um projeto privado em **My scripts**.
+1. Use **Save** para guardar um projeto privado em **My scripts** e na
+   **Public Library → Saved**. A lista **Explore** também mostra os salvos
+   sem publicação. Para compartilhar o código atual, use **Publish**.
+   O primeiro clique cria uma publicação de código aberto com o nome e a
+   categoria do projeto. Atualizações preservam o acesso e os metadados
+   da publicação existente.
 2. Em **My publications**, use **Edit original** para atualizar a mesma
    publicação, inclusive em modo protegido. O Builder preserva a edição em
    andamento, depois prioriza o original privado. Na ausência dos dois,
@@ -74,7 +76,7 @@ Uma instalação antiga cuja publicação já não existe pode ser removida em
    em outro dashboard, abra a Biblioteca a partir dele e repita a ação.
    Uma métrica publicada deve usar campos nativos. Incorpore as fórmulas
    de dependências privadas antes de publicar.
-4. No script original, use **Publish update** para enviar uma nova revisão.
+4. No script original, use **Publish** para enviar uma nova revisão.
    A versão inicial é 1.0.0. Cada atualização incrementa o último número.
    **Update** aplica a revisão nas instalações vinculadas e preserva nomes,
    categorias e IDs. A remoção de uma métrica exige retirar referências em uso.

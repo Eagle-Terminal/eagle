@@ -155,6 +155,7 @@ export async function fetchCatalog(actor: string, community: boolean, signal: Ab
       id, type: kind, name: draft.name, section: draft.section, draft, source: '',
       protected: hidden,
       author: usernames.get(author_id) ?? 'Member', authorId: author_id, owned: actor === author_id && originals.has(id),
+      projectId: actor === author_id ? originals.get(id) : undefined,
       version: version(revision), description: draft.description, tags: draft.tags,
       installs: stats.get(id)?.installs ?? 0, stars: stats.get(id)?.stars ?? 0,
       updates: updates.map(r => ({ version: version(r.revision), date: r.released_at, description: '' })),

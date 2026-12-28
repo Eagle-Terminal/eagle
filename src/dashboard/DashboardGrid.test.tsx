@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { App } from '../App.tsx';
-import { initialWorkspace } from '../workspace.ts';
+import { initialWorkspace, parseWorkspace } from '../workspace.ts';
 import { DEFAULT_MARKET, watchLocalDate, watchSymbolsFor } from './marketData.ts';
 import { APP_CATALOG } from './catalog.ts';
 import { configureHistoryCache } from '../chart/historyPilot.ts';
 import { configureLiveSessions } from '../chart/liveSession.ts';
+import { newScript, projectKey } from '../builder/scripts.ts';
 import type { DashboardPanel, Workspace } from '../workspace.ts';
 
 // Grade de 1080 px: 30 px por coluna. Sem medir a área visível (jsdom), o passo vertical é de 28 px.
@@ -1135,6 +1136,22 @@ describe('grade do dashboard no Eagle', () => {
     await click(await catalogItem('Watchlist'));
     assert.equal(panelsIn(grid).length, 2);
     assert.partialDeepStrictEqual(savedPanels(), [{ kind: 'chart', x: 0, y: 0, w: 25, h: 20 }, { kind: 'watchlist', x: 25, y: 0, w: 6, h: 8 }]);
+  });
+
+  it('adds a saved indicator directly below the public library shortcut', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 16, h: 12 }]);
+    const script = newScript('Indicator', [], 'indicator("Saved")\nplot(close)');
+    localStorage.setItem(projectKey, JSON.stringify([script]));
+    const grid = await open();
+    await click(byLabel('Add', grid));
+    const picker = byLabel('Chart tools', grid);
+    const library = keylessButton('Public Library', picker);
+    const saved = byLabel('Saved indicators', picker);
+    assert.ok(library.compareDocumentPosition(saved) & 4);
+    await click(keylessButton(script.name, saved));
+    const restored = parseWorkspace(localStorage.getItem(storageKey)!);
+    const chart = restored?.looseDashboards.find(item => item.id === dashboardId)?.panels[0];
+    assert.equal(chart?.chartSettings?.indicators.at(-1)?.builder?.id, script.id);
   });
 
   it('gerencia templates do Add com ícone, ticker, período, sobrescrita e exclusão do pin', async () => {

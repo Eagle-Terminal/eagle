@@ -48,6 +48,10 @@ function Studio({ page, state, commit, openBuilder }: StudioProps) {
   if (page === 'public-library') return <>
     {library.error && <div role="alert" className="storage-warning">{library.error}</div>}
     <PublicLibrary projects={projects ?? []} view={library.view} actions={library.actions} openBuilder={openBuilder}
+      openSaved={item => {
+        accountSession.setItem(sessionKey, JSON.stringify(originalSession(item, item)));
+        openBuilder();
+      }}
       editOriginal={publication => {
         const item = builderProject(library.originalSource(publication));
         const saved = readProjects().find(p => p.id === item.id);
@@ -102,7 +106,7 @@ function Studio({ page, state, commit, openBuilder }: StudioProps) {
     const section = item.type === 'Panel' && state.catalogPreferences?.sections?.['custom:' + item.id];
     return section ? { ...item, section } : item;
   });
-  return <Builder projects={scripts} author={state.profile?.username?.trim()} storageError={!projects} onSave={save} onDelete={remove}
+  return <Builder projects={scripts} storageError={!projects} onSave={save} onDelete={remove}
     published={library.published} onPublish={library.publish} publishBlocked={library.publishBlocked}
     usageCount={item => projectUsage(state, item).length} />;
 }
