@@ -34,6 +34,14 @@ Desde 06/12/2026 o SIP também negocia das 21h às 4h de Nova York, com pausa da
 - **Coberturas antigas:** a versão anterior marcava o dia como coberto até a meia-noite. Ao abrir o banco pela primeira vez, esta versão registra em `unverified`, por série intradiária de bolsa, o trecho a partir de 07/12/2026 às 20h. Nenhuma barra ou trecho muda e o gráfico continua lendo tudo sem nova consulta. Só a manutenção pede o trecho de novo, compara com o que está gravado e retira a marca. A versão anterior ignora a tabela: se ela voltar a operar e gravar à noite, apagar a linha de `history_marks` com o serviço parado faz a marcação rodar outra vez.
 - **Gráfico:** os horários exibidos não mudaram (Regular e Extended, das 4h às 20h). Cripto continua por dia UTC, 24 horas.
 
+### Identidade do instrumento
+
+A Alpaca identifica uma série pelo ticker. Quando um ticker é reaproveitado, a consulta pode devolver também as velas da empresa anterior, e em alguns casos velas planas sem volume para dias sem negócio. `server/instrumentIdentity.mjs` trata isso em dois níveis, valendo para carga, gráficos sob demanda e cotações em lote (Watchlist, Screener e indicadores).
+
+- **Casos revistos (`LISTINGS`):** cada entrada tem a data da listagem atual e a evidência está no [relatório](warehouse-preload-report.md). Nada anterior é pedido ou servido. As velas anteriores já gravadas ficam no arquivo; apagar a entrada volta a mostrá-las. `continuous` marca a mesma empresa depois de suspensão ou troca de nome, sem corte. `delisted` marca o último pregão, para a manutenção não cobrar velas que não existirão.
+- **Casos não revistos:** no 1D de bolsa, uma lacuna de mais de 45 dias ou pelo menos 20 velas planas sem volume seguidas de negócios interrompe a ampliação naquele ponto e grava uma pendência em `identity_reviews`. Salto de preço sozinho nunca interrompe. Se já havia velas mais antigas gravadas, nada é cortado: só a ampliação para. O restante do catálogo segue normalmente.
+- **Resolver uma pendência:** confirmar em fonte pública e acrescentar o ticker a `LISTINGS`, com `since` ou como `continuous`. A entrada prevalece sobre a pendência na próxima inicialização. Depois, `retryFailed` reabre as tarefas bloqueadas.
+
 ### Pendências de identificação e cobertura
 
 A seleção veio de SCREENER e SCREENER ETF da planilha local de 04/12/2026, acrescida de SPY. Manter as grafias de origem na investigação.
@@ -42,7 +50,7 @@ A seleção veio de SCREENER e SCREENER ETF da planilha local de 04/12/2026, acr
 - Cripto a confirmar — XLMUSD DASHUSD XMRUSD ALGUSD BARUSD NEOUSD ETCUSD NERUSD ICPUSD VECUSD BNBUSD MANUSD GALUSD SANUSD IMXUSD.
 - Moedas e commodities — 6C 6B 6E 6J DX 6A CC ZS SB ZW ZC KC PA GC PL SI HG CL NG. A soja, o cobre e o petróleo WTI da planilha têm códigos iguais aos das ações ZS, HG e CL. Os futuros exigem contrato, vencimento e regra de rolagem.
 - Referências — AI100 FTMO PDP SPMO MTUM VLUE QUAL USMV SIZE BND. Verificar catálogo, histórico e direitos para DIA IWM TLT RSP QQQE MDY SPSM XLK XLC XLY XLP XLE XLF XLV XLI XLB XLRE XLU. SPX VIX TNX TYX exigem tratamento próprio.
-- Conferir o estado incompleto de IRDM, a base antiga LLY 1h com 24.222 barras sem metadado correspondente, as 52 separações em séries de 1m e as lacunas de DRAM FLY JAN LIFE MSGR NBIS NP PS VIA. Verificar datas de listagem, suspensões e reutilização do ticker antes de atribuir falha.
+- Conferir a base antiga LLY 1h com 24.222 barras sem metadado correspondente, as 52 separações em séries de 1m. As lacunas de DRAM FLY JAN LIFE MSGR NBIS NP PS VIA e o estado de IRDM estão resolvidos no registro de identidade.
 
 ## Custo e dimensão
 

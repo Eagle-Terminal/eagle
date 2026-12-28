@@ -45,10 +45,12 @@ const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
  * - `minutesSince` (YYYY-MM-DD): the first session with minute bars (default 2026-09-01), so pages stay quick.
  * - `thin`: symbols that trade only a few minutes of some sessions (gaps in the day and whole sessions without trades).
  * - `listed` ({ SYMBOL: date }): the first session of a symbol (a short history); `empty`: symbols with no bars at all.
+ * - `halted` ({ SYMBOL: [from, to, price?] }): no trades in the sessions [from, to); with a price, flat daily bars of it
+ *   without volume, as Alpaca returns for some tickers nobody trades.
  * - `night`: SIP trades overnight too, as since 2026-12-06: from 21:00 on the eve of a session to 4:00 (none at 20:00-21:00).
  * - `state.failWith` (HTTP status for every request), `state.failSymbols`, `state.split` ({ symbol, date, factor, on }).
  */
-export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], listed = {}, empty = [], state = {}, zeroVolume = [], night = false } = {}) {
+export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], listed = {}, empty = [], state = {}, zeroVolume = [], night = false, halted = {} } = {}) {
   const calls = [];
   const daily = new Map();
   const factorOf = (symbol, day) => state.split?.on && state.split.symbol === symbol && day < state.split.date ? state.split.factor : 1;
@@ -69,7 +71,8 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
   }
   const adjusted = (bar, factor) => ({ o: round(bar.open / factor), h: round(bar.high / factor), l: round(bar.low / factor),
     c: round(bar.close / factor), v: Math.round(bar.volume * factor) });
-  const hasBars = (symbol, day) => !empty.includes(symbol) && day >= (listed[symbol] ?? '0000');
+  const isHalted = (symbol, day) => halted[symbol] !== undefined && day >= halted[symbol][0] && day < halted[symbol][1];
+  const hasBars = (symbol, day) => !empty.includes(symbol) && day >= (listed[symbol] ?? '0000') && !isHalted(symbol, day);
 
   /** Groups the traded minutes of [from, to) of a session. */
   function group(symbol, i, from, to) {
@@ -159,6 +162,11 @@ export function alpacaMarket({ clock, minutesSince = '2026-09-01', thin = [], li
         for (let i = 0; i < SESSIONS.length; i++) {
           const { day, close } = SESSIONS[i];
           const t = newYorkInstant(day, 0);
+          if (t >= start && t <= end && isHalted(symbol, day) && halted[symbol][2]) {
+            const price = halted[symbol][2];
+            out.push({ t: new Date(t).toISOString(), o: price, h: price, l: price, c: price, v: 0 });
+            continue;
+          }
           if (t < start || t > end || !hasBars(symbol, day) || newYorkInstant(day, close + 240) > clock.t - SIP_DELAY) continue;
           const bar = dailyBar(symbol, i);
           if (bar) out.push({ t: new Date(t).toISOString(), ...adjusted(bar, factorOf(symbol, day)) });

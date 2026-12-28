@@ -321,7 +321,8 @@ for (const sqlite of [false, true]) {
         assert.equal(call.end, calls[0].end, 'a ticker must be resolved at the same session as the chart');
       }
       assert.equal(store.info(seriesKey('IRDM', '1D')), undefined);
-      for (const [symbol, count] of [['DRAM', 553], ['MSGR', 381]]) {
+      // Bars of the companies that held these tickers before are not theirs (instrumentIdentity.mjs).
+      for (const [symbol, count] of [['DRAM', 53], ['MSGR', 21]]) {
         const head = store.head(seriesKey(symbol, '1D'), 750);
         assert.equal(head.bars.length, count);
         assert.equal(head.span.start, 0);
@@ -351,7 +352,7 @@ test('a short native history already reaching the SQLite floor needs no extra wa
   const pilot = start();
   const chart = await pilot.get('MSGR', '1D');
   assert.equal(chart.entry.reachedStart, true);
-  assert.equal(chart.entry.bars, 381);
+  assert.equal(chart.entry.bars, 21, 'only the current listing (instrumentIdentity.mjs)');
   const row = (await start().quotes(['MSGR'], fields)).rows[0];
   assert.equal(calls.length, 1);
   assert.deepEqual(row.values, projectBatchMetrics({ ...JSON.parse(chart.entry.json), asOf: date }, fields));
@@ -399,19 +400,19 @@ test('an incomplete chart suppresses the matching batch until a revision or a ne
 
 test('a later native window invalidates a short-series projection even if the latest candle did not change', async t => {
   const { start, source, fields, store } = sparseMarket(t);
-  const pilot = start(), key = seriesKey('PS', '1D');
-  source.PS = source.PS.slice(-10);
-  const first = await pilot.quotes(['PS'], fields);
+  const pilot = start(), key = seriesKey('KO', '1D');
+  source.KO = source.PS.slice(-10);
+  const first = await pilot.quotes(['KO'], fields);
   assert.equal(first.rows[0].values.rsi14, null);
   assert.equal(first.rows[0].values.sma200, null);
   const prefix = dates.slice(-751, -11).map((stamp, i) => ({
     time: Date.parse(stamp.slice(0, 10)) / 1000, open: 100, close: 100 + i % 2, high: 102, low: 99, volume: 300,
   }));
   store.write(key, prefix, 0, prefix.at(-1).time + 1);
-  const { entry } = await pilot.get('PS', '1D');
+  const { entry } = await pilot.get('KO', '1D');
   assert.equal(entry.bars, 750);
   assert.equal(entry.pages, 0);
-  const latest = await pilot.quotes(['PS'], fields);
+  const latest = await pilot.quotes(['KO'], fields);
   assert.equal(latest.rows[0].values.price, first.rows[0].values.price);
   assert.ok(Number.isFinite(latest.rows[0].values.sma200));
   assert.ok(Number.isFinite(latest.rows[0].values.rsi14));

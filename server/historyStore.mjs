@@ -4,9 +4,12 @@
 // history starts there. Reads take only the requested range through the primary key; nothing is loaded whole.
 // `unverified` holds one stretch per series whose coverage an earlier version may have declared without asking for all of
 // it. Its bars are valid and the charts keep reading them; only strict callers (the warehouse) treat it as missing.
+// A series has a floor when its ticker belonged to another instrument before (instrumentIdentity.mjs). Older bars stay in
+// the file but every read stops there, as if the history started at the floor, and nothing older is written.
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { historyRevisions } from './historyRevisions.mjs';
+import { listingStart, reviewed, symbolOf } from './instrumentIdentity.mjs';
 
 /** Chart time standing for "the history starts here" in a span. */
 export const HISTORY_FLOOR = 0;
@@ -40,6 +43,11 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ticker TEXT NOT NULL, symbol TEXT NOT NULL, timeframe TEXT NOT NULL,
       session TEXT NOT NULL, base TEXT NOT NULL, range TEXT NOT NULL, reason TEXT NOT NULL,
       first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, count INTEGER NOT NULL);
+    -- Tickers whose older bars may be of another instrument, until someone reviews them (instrumentIdentity.mjs). cut: the
+    -- history stops there; otherwise older bars were already stored and stay served, and only the maintenance stops.
+    CREATE TABLE IF NOT EXISTS identity_reviews (
+      symbol TEXT PRIMARY KEY, at INTEGER NOT NULL, cut INTEGER NOT NULL, kind TEXT NOT NULL, before_time INTEGER NOT NULL,
+      before_close REAL NOT NULL, after_time INTEGER, after_close REAL, found TEXT NOT NULL) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS notices_same ON notices (kind, ticker, symbol, timeframe, session, base, range, reason, last_at);
     CREATE INDEX IF NOT EXISTS notices_last ON notices (last_at);
   `);
@@ -78,7 +86,11 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     revise: db.prepare(`INSERT INTO series (series, resets, updated) VALUES (?, 1, ?)
       ON CONFLICT (series) DO UPDATE SET resets = resets + 1, updated = excluded.updated`),
     // Only for the bar diagnostics (storedBars): it reads every bar of a series, so the default stats never run it.
-    countSeries: db.prepare('SELECT ? AS series, count(*) AS bars, min(time) AS first, max(time) AS last FROM bars WHERE series = ?'),
+    countSeries: db.prepare('SELECT ? AS series, count(*) AS bars, min(time) AS first, max(time) AS last FROM bars WHERE series = ? AND time >= ?'),
+    reviews: db.prepare('SELECT * FROM identity_reviews ORDER BY symbol'),
+    addReview: db.prepare(`INSERT INTO identity_reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (symbol) DO UPDATE SET
+      at = excluded.at, cut = excluded.cut, kind = excluded.kind, before_time = excluded.before_time, before_close = excluded.before_close,
+      after_time = excluded.after_time, after_close = excluded.after_close, found = excluded.found WHERE excluded.at > at`),
     sameNotice: db.prepare(`SELECT id, count FROM notices WHERE kind = ? AND ticker = ? AND symbol = ? AND timeframe = ? AND session = ?
       AND base = ? AND range = ? AND reason = ? AND last_at >= ? ORDER BY last_at DESC LIMIT 1`),
     repeatNotice: db.prepare('UPDATE notices SET count = count + 1, last_at = ? WHERE id = ?'),
@@ -98,9 +110,22 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     for (const b of bars) q.insert.run(series, b.time, b.open, b.high, b.low, b.close, b.volume);
   };
 
+  // Pending identity reviews, by symbol. This process is the file's only writer.
+  const reviews = new Map(q.reviews.all().map(row => [row.symbol, row]));
+  const reviewOf = symbol => reviewed(symbol) ? undefined : reviews.get(symbol);
+  /** Chart time below which the bars of a series are not of its instrument; 0 without evidence of that. */
+  function floorOf(series) {
+    const symbol = symbolOf(series), review = reviewOf(symbol);
+    return Math.max(listingStart(symbol), review?.cut ? review.at : HISTORY_FLOOR);
+  }
+  /** A stretch as served: one reaching the floor holds the whole history of the instrument. */
+  const clip = (span, floor) => !span || !floor || span.start > floor ? span
+    : span.end > floor ? { start: HISTORY_FLOOR, end: span.end } : undefined;
+
   /** The stretches known to be complete: without the unverified one. */
   function confirmedSpans(series) {
-    const spans = q.spans.all(series), doubt = q.unverified.get(series);
+    const floor = floorOf(series), doubt = q.unverified.get(series);
+    const spans = q.spans.all(series).map(span => clip(span, floor)).filter(Boolean);
     if (!doubt) return spans;
     return spans.flatMap(span => span.end <= doubt.start || span.start >= doubt.end ? [span] : [
       ...(span.start < doubt.start ? [{ start: span.start, end: doubt.start }] : []),
@@ -125,10 +150,12 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
      * `strict`, here and in `below` and `above`: the unverified stretch counts as missing.
      */
     read(series, before, after, limit, strict = false) {
+      const floor = floorOf(series);
+      if (floor && before <= floor) return { span: { start: HISTORY_FLOOR, end: before }, bars: [], low: HISTORY_FLOOR };
       const span = strict ? confirmedSpans(series).findLast(item => item.start < before && item.end >= before)
-        : q.covering.get(series, before, before);
+        : clip(q.covering.get(series, before, before), floor);
       if (!span) return { span: undefined, bars: [] };
-      const low = Math.max(span.start, after === undefined ? -Infinity : after + 1);
+      const low = Math.max(span.start, floor, after === undefined ? -Infinity : after + 1);
       const bars = q.range.all(series, low, before, limit).reverse();
       counts.reads++;
       counts.readRows += bars.length;
@@ -136,17 +163,31 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     },
     /** The stretch that ends latest and its newest `limit` bars, oldest first. */
     head(series, limit) {
-      const span = q.top.get(series);
+      const floor = floorOf(series), span = clip(q.top.get(series), floor);
       if (!span) return undefined;
-      const bars = q.range.all(series, span.start, span.end, limit).reverse();
+      const bars = q.range.all(series, Math.max(span.start, floor), span.end, limit).reverse();
       counts.reads++;
       counts.readRows += bars.length;
       return { span, bars };
     },
     /** The stretch that ends latest below `time` (ends before it), if any. */
-    below: (series, time, strict = false) => strict ? confirmedSpans(series).findLast(span => span.end < time) : q.below.get(series, time),
+    below: (series, time, strict = false) => strict ? confirmedSpans(series).findLast(span => span.end < time)
+      : clip(q.below.get(series, time), floorOf(series)),
     /** The stretch that starts first at or after `time`, if any. */
-    above: (series, time, strict = false) => strict ? confirmedSpans(series).find(span => span.start >= time) : q.above.get(series, time),
+    above: (series, time, strict = false) => strict ? confirmedSpans(series).find(span => span.start >= time)
+      : clip(q.above.get(series, time), floorOf(series)),
+    floor: floorOf,
+    /** The pending identity review of a symbol, if any; without a symbol, every one. */
+    review(symbol) {
+      if (symbol !== undefined) return reviewOf(symbol);
+      return [...reviews.values()].filter(row => reviewOf(row.symbol)).map(row => ({ ...row }));
+    },
+    /** Records where a ticker may have changed hands; a break below one already recorded changes nothing. */
+    addReview(symbol, { at, cut, kind, before, after }) {
+      q.addReview.run(symbol, at, cut ? 1 : 0, kind, before.time, before.close, after?.time ?? null, after?.close ?? null, new Date().toISOString());
+      reviews.clear();
+      for (const row of q.reviews.all()) reviews.set(row.symbol, row);
+    },
     /** The unverified stretch of a series within [low, high), if any; without a series, every one. */
     unverified(series, low = 0, high = Infinity) {
       if (series === undefined) return q.allUnverified.all().map(row => ({ ...row }));
@@ -159,6 +200,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     /** Up to `limit` stored bars in [low, high), oldest first: the newest of them, or with `oldest` the oldest. */
     edge(series, low, high, limit, oldest = false) {
       counts.reads++;
+      low = Math.max(low, floorOf(series));
       return oldest ? q.oldest.all(series, low, high, limit) : q.range.all(series, low, high, limit).reverse();
     },
     /** Writes bars and marks [start, end) complete, joining it with the stretches it touches. All or nothing.
@@ -168,7 +210,10 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
      * `inherited`: the part of it whose source is itself unverified (see `unverified`).
      */
     write(series, bars, start, end, session, guard, inherited) {
+      const floor = floorOf(series);
+      start = Math.max(start, floor);
       if (!(end > start)) return;
+      if (floor) bars = bars.filter(bar => bar.time >= floor);
       let corrections = guard?.corrections ?? 0, reset = false;
       const saved = transaction(() => {
         let spans = q.spans.all(series);
@@ -176,8 +221,9 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
           const current = q.info.get(series);
           if ((current?.resets ?? 0) !== guard.revision || (session && current?.session > session.date)) return false;
           let joined = false, changed = false;
+          const live = spans.filter(span => span.end > floor);
           // Every stretch is checked before anything is replaced.
-          for (const span of spans) {
+          for (const span of live) {
             if (span.end < start || end < span.start) continue;
             const low = Math.max(start, span.start), high = Math.min(end, span.end);
             const overlap = q.oldest.all(series, low, high, bars.length + 1);
@@ -193,7 +239,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
             else corrections += shared.filter(bar => bar.volume !== byTime.get(bar.time).volume).length;
             joined = true;
           }
-          if (spans.length && !joined) return false;
+          if (live.length && !joined) return false;
           if (changed) {
             if (!guard.confirmed) return 'conflict';
             revisions.archive([series], 'adjustment');
@@ -235,6 +281,9 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
       const replaced = transaction(() => {
         if ((q.info.get(target)?.resets ?? 0) !== revision) return false;
         revisions.archive(keys, 'adjustment');
+        const floor = floorOf(target);
+        bars = bars.filter(bar => bar.time >= floor);
+        start = Math.max(start, floor);
         insert(target, bars);
         if (end > start) q.addSpan.run(target, start, end);
         if (session) q.setInfo.run(target, session.date, session.complete ? 1 : 0, new Date().toISOString());
@@ -290,7 +339,7 @@ export function openHistoryStore(path, { cacheKiB = 2048, maxNotices = NOTICE_DE
     },
     /** Stored bars with their first and last chart times, of the given series: counts every row they hold. */
     storedBars(series) {
-      return series.map(key => q.countSeries.get(key, key)).filter(row => row.bars > 0).map(row => ({ ...row }));
+      return series.map(key => q.countSeries.get(key, key, floorOf(key))).filter(row => row.bars > 0).map(row => ({ ...row }));
     },
     /**
      * Builds another ledger (the warehouse queue) on this same private connection, so there is one database writer.

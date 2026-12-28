@@ -114,6 +114,8 @@ export function createWarehouseRunner({
       retryAfterMs: Math.max(hint, 60_000, backoff + jitter) };
   }
 
+  const underReview = task => ({ id: task.id, status: 'blocked', reason: 'identity-review' });
+
   /** One daily batch for anchored series; whatever it cannot extend goes to individual loads. */
   async function dailyBatch(tasks, signal) {
     const result = await pilot.warehouseDaily(tasks.map(task => task.symbol), { session: tasks[0].session, signal });
@@ -148,6 +150,7 @@ export function createWarehouseRunner({
       shrunk.delete(task.id);
       return { id: task.id, status: 'done' };
     }
+    if (after.review) return underReview(task);
     const cursor = fingerprint(after);
     return JSON.stringify(cursor) === JSON.stringify(fingerprint(need))
       ? { id: task.id, status: 'retry', reason: 'no-progress' }
@@ -165,6 +168,7 @@ export function createWarehouseRunner({
         try {
           const need = evaluateTask(task, store, policy);
           if (need.done) outcomes.push({ id: task.id, status: 'done' });
+          else if (need.review) outcomes.push(underReview(task));
           else open.push({ task, need });
         } catch {
           outcomes.push({ id: task.id, status: 'blocked', reason: 'invalid-task' });

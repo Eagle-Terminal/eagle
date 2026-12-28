@@ -4,6 +4,7 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { addDays, closedCryptoDay, closedSession, DEFAULTS, MAX_RANGE_BARS, seriesKey } from './historyPilot.mjs';
 import { HISTORY_FLOOR } from './historyStore.mjs';
+import { lastSession } from './instrumentIdentity.mjs';
 import { HISTORY_SYMBOLS, historySymbolFor, isCryptoSymbol, isIntradayBase } from '../src/chart/historyUniverse.ts';
 import { usRegularClose } from '../src/dashboard/marketSessions.ts';
 
@@ -30,6 +31,9 @@ export const PHASES = Object.freeze({
   initial: words('daily-close daily-depth intraday daily-full validate'),
   recurring: words('daily-close intraday validate-recent'),
 });
+
+/** Phases that deepen the history, held while the identity of a ticker is under review. */
+const REVIEWED_PHASES = new Set(['daily-depth', 'daily-full', 'validate']);
 
 const known = new Set(HISTORY_SYMBOLS);
 for (const symbol of Object.values(DEFAULT_POLICY.groups).flat()) {
@@ -267,12 +271,13 @@ function evaluateDepth(task, store, session, policy) {
 }
 
 /** What a phase wants covered, given the stored spans. */
-function targetOf(task, spans, session, policy) {
+function targetOf(task, spans, session, policy, store) {
   if (task.interval !== '1D') {
     const crypto = task.market === 'crypto';
     const count = policy.intraday[task.market][task.interval];
     // Nothing trades before the pre-market: a midnight floor would leave a stock gap no request can fill.
-    return { start: floorStart(crypto, task.session, count) + (crypto ? 0 : PRE_MARKET), end: session.end };
+    const start = Math.max(floorStart(crypto, session.date, count), store.floor?.(task.key) ?? HISTORY_FLOOR);
+    return { start: start + (crypto ? 0 : PRE_MARKET), end: session.end };
   }
   if (task.phase === 'daily-full' || task.phase === 'validate') return { start: HISTORY_FLOOR, end: session.end };
   // Incremental: everything above the oldest stored stretch, always including the closed session itself.
@@ -297,18 +302,20 @@ function lowerBound(task, gap, target, spans, store) {
 
 /**
  * The current need of one task, read from the store now: { done, missing, estimatedBars, sizes, block }. `block` is the
- * arguments of the next pilot.range(symbol, interval, options), newest gap first; validation tasks have none.
+ * arguments of the next pilot.range(symbol, interval, options), newest gap first; validation tasks have none. With
+ * `review`, the ticker may have changed hands (instrumentIdentity.mjs): its older history waits for a person.
  * Call it again after each block; a block identical to the previous one means no progress.
  */
 export function evaluateTask(task, store, policy = DEFAULT_POLICY) {
   checkPolicy(policy);
   checkTask(task, policy);
-  const session = sessionBounds(task.market === 'crypto', task.session);
+  const session = sessionBounds(task.market === 'crypto', lastSession(task.symbol, task.session));
   let result;
-  if (task.phase === 'daily-depth') result = evaluateDepth(task, store, session, policy);
+  if (task.interval === '1D' && REVIEWED_PHASES.has(task.phase) && store.review?.(task.symbol)) result = { done: false, review: true, missing: [], sizes: [] };
+  else if (task.phase === 'daily-depth') result = evaluateDepth(task, store, session, policy);
   else {
     const spans = store.spans(task.key);
-    const target = targetOf(task, spans, session, policy);
+    const target = targetOf(task, spans, session, policy, store);
     let missing = missingRanges(target, spans);
     // Holes over closed hours only hold no bars.
     if (task.interval !== '1D') missing = missing.filter(gap => hasOpenTime(task.market === 'crypto', gap.start, gap.end));
@@ -316,8 +323,8 @@ export function evaluateTask(task, store, policy = DEFAULT_POLICY) {
       // Coverage alone is not enough: the pilot must have confirmed this session or a newer one, and the target
       // session's daily close must exist.
       const info = store.info(task.key);
-      const unconfirmed = !info?.complete || !(info.session >= task.session)
-        || task.interval === '1D' && info.session === task.session && store.head(task.key, 1)?.bars.at(-1)?.time !== session.start;
+      const unconfirmed = !info?.complete || !(info.session >= session.date)
+        || task.interval === '1D' && (info.session === session.date || session.date < task.session) && store.head(task.key, 1)?.bars.at(-1)?.time !== session.start;
       result = { done: !missing.length && !unconfirmed, missing, unconfirmed, sizes: [] };
     } else {
       // An empty series gets just its latest daily bar first; the depth phase extends it.
