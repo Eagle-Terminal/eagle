@@ -203,6 +203,8 @@ No serviço web do Railway, use `npm run build` para gerar `dist/` e `npm start`
 
 Na Vercel, a função `api/[route].js` exige autenticação em todas as rotas do mercado. Use `EAGLE_ACCESS_ENV=staging` no Preview da branch a validar. Defina `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_HISTORY_TOKEN` e confira a configuração de métricas para essa branch. Valide o acesso anônimo e autenticado na prévia antes de gerar o build com `EAGLE_ACCESS_ENV=production` e as credenciais de produção separadas.
 
+`npm run build` e `npm test` executam `node --test server/vercelPackage.test.mjs`. O teste inicia a função numa pasta temporária com os módulos do servidor e os arquivos selecionados por `includeFiles` em `vercel.json`. Usa credenciais fictícias e espera HTTP 401 nas quatro rotas privadas verificadas. Se faltar uma dependência de execução, ajuste o padrão de arquivos, respeitando o limite de 256 caracteres. A simulação local usa as dependências instaladas e não substitui a validação do pacote publicado pela Vercel.
+
 Para testar o build localmente, rode `npm run build` e `npm run preview` com as mesmas variáveis de acesso e histórico no processo. Se usar `.env.local`, inicie o servidor com `node --env-file=.env.local server/web.mjs`. O endereço padrão é `http://127.0.0.1:4173`. Em `npm run dev`, configure as variáveis de histórico no processo. Apenas o desenvolvimento local sem configuração de acesso dispensa o login. As três rotas do gráfico ficam na mesma origem do site em `/api/chart-history`, `/api/chart-live` e `/api/chart-notice`.
 
 - O token é lido de `EAGLE_HISTORY_TOKEN` no ambiente do servidor local e enviado como `Authorization: Bearer`. Ele não entra no `define` nem no bundle.
