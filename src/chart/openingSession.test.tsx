@@ -1,6 +1,6 @@
 // The first drawing of a chart at its newest bars holds its history and its session in progress, whichever answers
 // first: ChartPanel over the real route, pilot and SQLite (test/chartFlow.mjs), with each answer held by the test.
-import { cleanup, click, render } from '../../test/render.mjs';
+import { cleanup, click, dispatch, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
@@ -92,7 +92,7 @@ function panel(symbol: string, timeframe: Timeframe, settings: Partial<ChartSett
     const [value, setSettings] = useState<ChartSettings>({ ...DEFAULT_CHART, ...settings, timeframe });
     control.setSymbol = setSymbol;
     control.setTimeframe = next => setSettings(item => ({ ...item, timeframe: next }));
-    return <ChartPanel symbol={current} header={() => null} settings={value} library={DEFAULT_CHART_LIBRARY}
+    return <ChartPanel symbol={current} header={({ timeControls }) => timeControls} settings={value} library={DEFAULT_CHART_LIBRARY}
       update={async patch => { setSettings(patch); return true; }} updateLibrary={() => {}} panelId="opening"
       syncGroup={new ChartSyncGroup()} />;
   }
@@ -300,6 +300,38 @@ describe('the wait for the session', () => {
     assert.ok(draws.length >= 2);
     assert.deepEqual(net.live, ['AAPL']);
     service.close();
+  });
+
+  it('changes Static Period on the selected historical dates without waiting for the newest session', async () => {
+    const service = chartService({ at: EARLY_CLOSE });
+    const net = network(service);
+    const setTimes = mock.method(Chart.prototype, 'setTimes');
+    const staticRange = { kind: 'dates', start: '2026-10-28', end: '2026-10-30' } as const;
+    net.hold('live');
+    try {
+      const { container } = await render(panel('AAPL', '1D', { staticMode: true, staticRange, staticRightMargin: 7 }).element);
+      await settle(service);
+      const select = container.querySelector<HTMLSelectElement>('.chart-static-field select')!;
+      for (const [period, lastDay, minutes] of [
+        ['2m', '2026-10-30', 2], ['10m', '2026-10-30', 10], ['1W', '2026-10-26', 0],
+        ['1M', '2026-10-01', 0], ['12M', '2026-01-01', 0],
+      ] as const) {
+        select.value = period;
+        await dispatch(select, new window.Event('change', { bubbles: true }));
+        await settle(service);
+        const chart = setTimes.mock.calls.at(-1)!.this as Chart;
+        const { from, to } = chart.timeScale.visibleDataRange();
+        assert.ok(to >= from, period);
+        const scale = chart.timeScale;
+        assert.ok(Math.abs(scale.width - scale.indexToX(to) - 7.5 * scale.spacing) < 1e-6, period);
+        assert.equal(new Date(chart.times[to] * 1000).toISOString().slice(0, 10), lastDay);
+        if (minutes) assert.equal(chart.times[from + 1] - chart.times[from], minutes * 60);
+        assert.match(container.textContent!, /Select start\/end/);
+      }
+    } finally {
+      await net.release('live');
+      service.close();
+    }
   });
 
   it('does not apply to a range of past dates, which asks for no session', async () => {

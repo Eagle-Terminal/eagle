@@ -1,6 +1,6 @@
 // Assets and intervals of the on-demand history, shared by the history service, the dev server and the chart.
 import { HISTORY_ALIASES, HISTORY_CATALOG } from './historyCatalog.ts';
-import { INTRADAY_TIMEFRAMES, intradayBase, isIntradayTimeframe } from './intraday.ts';
+import { INTRADAY_TIMEFRAMES, STATIC_INTRADAY_TIMEFRAMES, intradayBase, isIntradayTimeframe } from './intraday.ts';
 import type { IntradayTimeframe } from './intraday.ts';
 
 // The pilot assets also keep Alpaca's hourly bars (1h series, from the first pilot). SPY and QQQ also serve as
@@ -71,8 +71,9 @@ export const isHistorySeries = (symbol: unknown, interval: unknown): interval is
 export const HISTORY_DAILY_TIMEFRAMES = ['1D', '2D', '3D', '1W', '2W', '1M', '2M', '3M', '6M', '12M'] as const;
 export type HistoryTimeframe = typeof HISTORY_DAILY_TIMEFRAMES[number] | IntradayTimeframe;
 const TIMEFRAMES: readonly HistoryTimeframe[] = [...INTRADAY_TIMEFRAMES, ...HISTORY_DAILY_TIMEFRAMES];
-/** The timeframes a chart can show for a symbol: the ten intraday and the ten daily ones, for every asset. */
-export const historyTimeframesFor = (symbol: unknown): readonly HistoryTimeframe[] => !isHistorySymbol(symbol) ? [] : TIMEFRAMES;
+const STATIC_TIMEFRAMES: readonly HistoryTimeframe[] = [...TIMEFRAMES, ...STATIC_INTRADAY_TIMEFRAMES];
+export const historyTimeframesFor = (symbol: unknown, includeStatic = false): readonly HistoryTimeframe[] =>
+  !isHistorySymbol(symbol) ? [] : includeStatic ? STATIC_TIMEFRAMES : TIMEFRAMES;
 /** The stored series a chart timeframe is built from: an intraday base, or the daily bars. */
 export const historyIntervalOf = (timeframe: HistoryTimeframe): HistoryInterval =>
   isIntradayTimeframe(timeframe) ? intradayBase(timeframe) : '1D';

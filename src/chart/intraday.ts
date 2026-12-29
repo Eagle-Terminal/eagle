@@ -12,14 +12,16 @@ export type SessionMode = 'regular' | 'extended' | 'continuous';
 export const INTRADAY_BASES = { '1m': 1, '5m': 5, '30m': 30 } as const;
 export type IntradayBase = keyof typeof INTRADAY_BASES;
 export const INTRADAY_TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h'] as const;
-export type IntradayTimeframe = typeof INTRADAY_TIMEFRAMES[number];
+export const STATIC_INTRADAY_TIMEFRAMES = ['2m', '10m'] as const;
+export type IntradayTimeframe = typeof INTRADAY_TIMEFRAMES[number] | typeof STATIC_INTRADAY_TIMEFRAMES[number];
 
 const DAY = 86_400;
 const OPEN = 570; // 9:30
 const PRE = 240; // 4:00
 const POST = 240; // The post-market ends four hours after the close.
 
-export const isIntradayTimeframe = (value: unknown): value is IntradayTimeframe => INTRADAY_TIMEFRAMES.some(item => item === value);
+export const isIntradayTimeframe = (value: unknown): value is IntradayTimeframe =>
+  INTRADAY_TIMEFRAMES.some(item => item === value) || STATIC_INTRADAY_TIMEFRAMES.some(item => item === value);
 export const intradayMinutes = (timeframe: IntradayTimeframe) => Number(timeframe.slice(0, -1)) * (timeframe.endsWith('h') ? 60 : 1);
 /** The base a timeframe is grouped from: the coarsest one whose bars never cross the timeframe's boundaries. */
 export function intradayBase(timeframe: IntradayTimeframe): IntradayBase {
