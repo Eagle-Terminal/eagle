@@ -51,6 +51,24 @@ export function perpendicular(a: Pt, b: Pt, p: Pt): { n: Pt; d: number } {
   return { n, d: (p.x - a.x) * n.x + (p.y - a.y) * n.y }
 }
 
+/**
+ * Ponto preso ao múltiplo de 45° mais próximo em torno de `from` (o Shift ao desenhar): a direção
+ * sai do ângulo arredondado e a distância é a projeção do cursor nela, para a ponta acompanhar o
+ * mouse. Numa trava reta a coordenada presa volta igual à de `from`, sem erro de arredondamento.
+ */
+export function straighten(from: Pt, to: Pt): Pt {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  if (dx === 0 && dy === 0) return to
+  const step = Math.PI / 4
+  const angle = Math.round(Math.atan2(dy, dx) / step) * step
+  // 0, ±1 ou ±√½: cos e sin de um múltiplo de 45° arredondados para o eixo exato
+  const ux = Math.abs(Math.cos(angle)) < 1e-9 ? 0 : Math.cos(angle)
+  const uy = Math.abs(Math.sin(angle)) < 1e-9 ? 0 : Math.sin(angle)
+  const reach = dx * ux + dy * uy
+  return { x: ux === 0 ? from.x : from.x + ux * reach, y: uy === 0 ? from.y : from.y + uy * reach }
+}
+
 export function offset(p: Pt, n: Pt, d: number): Pt {
   return { x: p.x + n.x * d, y: p.y + n.y * d }
 }

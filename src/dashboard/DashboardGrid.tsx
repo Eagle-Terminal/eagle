@@ -27,7 +27,7 @@ import { readStrategyColumns } from './strategies.ts';
 import type { Strategy, StrategyFolder } from './strategies.ts';
 import { AppsCatalog } from './AppsCatalog.tsx';
 import { dailyMarketBars } from './marketHistory.ts';
-import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
+import { DEFAULT_LINK_COLOR, DEFAULT_MARKET, marketCompanies, recordWatchlistHistory, UNIVERSE_WATCHLIST_ID, watchLocalDate, watchlistState, watchSourceKey } from './marketData.ts';
 import type { MarketData, UpdateMarket, WatchFlag, WatchSource } from './marketData.ts';
 import { MetricsPanel } from './MetricsPanel.tsx';
 import { ChartComparison } from './MarketChart.tsx';
@@ -119,6 +119,7 @@ import type { StageAnalysisSettings } from './stageAnalysis.ts';
 import { NotesPanel } from './NotesPanel.tsx';
 import { WatchlistPanel } from './WatchlistPanel.tsx';
 import { useNewestChoice } from './useNewestChoice.ts';
+import { useUniverseClassification } from './useUniverseClassification.ts';
 import { useWatchlistMarket } from './useWatchlistMarket.ts';
 import { usePanelPopups } from './usePanelPopups.ts';
 import { useCloseWingsOnEscape, WingTab } from './Wing.tsx';
@@ -273,6 +274,8 @@ const LINKED_KINDS = new Set([
 ]);
 
 const NO_PANELS: DashboardPanel[] = [];
+/** Apps que mostram setor, grupo, indústria ou subindústria. */
+const CLASSIFIED_PANELS = new Set(['watchlist', 'heat-map', 'industry-ranks', 'stage-analysis', 'new-highs-lows']);
 const EDGE_LABELS: Record<ResizeEdge, string> = {
   n: 'from the top edge', s: 'from the bottom edge', e: 'from the right edge', w: 'from the left edge',
   ne: 'from the top-right corner', nw: 'from the top-left corner', se: 'from the bottom-right corner', sw: 'from the bottom-left corner',
@@ -383,7 +386,10 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     return () => { window.clearTimeout(timer); stop?.(); };
   }, [wantsChart]);
   const calendarToday = watchLocalDate();
-  const market = dashboard.marketData ?? DEFAULT_MARKET;
+  /* A classificação do universo só é buscada por quem a mostra. */
+  const wantsClassification = savedPanels.some(panel =>
+    CLASSIFIED_PANELS.has(panel.kind));
+  const market = useUniverseClassification(dashboard.marketData ?? DEFAULT_MARKET, wantsClassification);
   // A collapsed wing can preload data without delivering it to a visible panel.
   const visiblePanels = useMemo(() => savedPanels.filter(p => !p.wing ||
     openWings[wingSlot(p.wing)] === p.id), [savedPanels, openWings]);
@@ -456,13 +462,13 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
     return { ...market, analystRatingDays: [...saved.values()] };
   }, [market, research.ratings.data, assetNames]);
   const chartSymbols = useMemo(() => {
-    const companies = market.companies ?? {};
+    const companies = marketCompanies(market);
     return historySearch.map(item => ({ ...item, name: assetNames[item.ticker], theme: companies[item.ticker]?.theme }));
-  }, [assetNames, market.companies]);
+  }, [assetNames, market]);
   // Empresa do ativo para a marca d'água do gráfico. O Eagle não guarda nome de empresa;
   // Industry vem do tema e Type da classe do ativo, que são os campos equivalentes aqui.
   const chartCompany = (data: MarketData, ticker: string | null): ChartCompany | undefined => {
-    const info = ticker ? data.companies?.[ticker] : undefined;
+    const info = ticker ? marketCompanies(data)[ticker] : undefined;
     return info && { description: info.history, sector: info.sector, industry: info.industry ?? info.theme, type: info.assetClass };
   };
   // Grupos de link por cor: o grupo amarelo (padrão) usa `symbol`; as demais cores usam `linkSymbols`.
@@ -1005,10 +1011,10 @@ export const DashboardGrid = memo(function DashboardGrid({ dashboard, apply, und
           : panel.kind === 'heat-map' ? <HeatMap data={priceMarket} selected={panelSymbol} selectSymbol={panelSelectSymbol}
             settings={panel.heatMap} failed={panelPrices.failedSymbols.length > 0 &&
               (priceScopes.get(panel.id) ?? []).some(ticker => panelPrices.failedSymbols.includes(historySymbolFor(ticker) ?? ticker))} />
-          : extremes ? <NewHighsLows bars={dailyBars} companies={market.companies ?? {}}
+          : extremes ? <NewHighsLows bars={dailyBars} companies={marketCompanies(market)}
             data={market} selected={symbol} selectSymbol={selectSymbol} update={updateMarket} settings={extremes} onSettings={setExtremes} />
           : marketStage ? <StageAnalysis key={marketStage.level} bars={dailyBars}
-            companies={market.companies ?? {}} selected={symbol} selectSymbol={selectSymbol}
+            companies={marketCompanies(market)} selected={symbol} selectSymbol={selectSymbol}
             settings={marketStage} onSettings={setMarketStage} />
           : themeTracker ? <ThemeTracker quotes={dailyBars}
             data={market} settings={themeTracker} selected={symbol} selectSymbol={selectSymbol} />

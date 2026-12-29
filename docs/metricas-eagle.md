@@ -20,6 +20,17 @@ O importador atualiza um arquivo JSON por símbolo de forma atômica. As chaves 
 
 Em produção, `EAGLE_METRICS_REMOTE_URL` e `EAGLE_METRICS_REMOTE_TOKEN` configuram o serviço de métricas que atende `/api/metric-inputs` e atualiza os nomes de ativos. O token corresponde a `EAGLE_METRICS_ACCESS_TOKEN` no serviço Railway. Os candles continuam no serviço de histórico configurado por `EAGLE_HISTORY_REMOTE_URL` e `EAGLE_HISTORY_TOKEN`.
 
+## Classificação setorial
+
+A taxonomia do Eagle tem os quatro níveis do GICS: setor, grupo, indústria e subindústria (`sector`, `industryGroup`, `industry`, `subIndustry`). `/api/metric-inputs?universe=1` publica os quatro para todo o universo, e é de lá que a Watchlist, o Heat Map, o Industry Ranks, o Stage Analysis e o New Highs & Lows leem a classificação; o que a conta tiver em `companies` cobre o diretório campo por campo.
+
+Duas ressalvas valem antes de chamar isso de GICS:
+
+- O perfil do FMP entrega apenas setor e indústria, **na taxonomia do próprio FMP**. Os rótulos não são os do GICS, e a lista de indústrias também não corresponde à dele.
+- **Grupo e subindústria não têm campo de provedor.** Chegam pelo bloco `supplied` do snapshot, com os identificadores `LAB-29` e `LAB-30`. O importador preserva o que já estava no arquivo, então um valor escrito ali sobrevive às atualizações.
+
+O GICS é licenciado pela MSCI e pela S&P Dow Jones Indices. Enquanto não houver uma fonte licenciada alimentando `supplied`, grupo e subindústria ficam vazios e os dois níveis que aparecem são os do provedor, não os do padrão.
+
 ## Cobertura e valores ausentes
 
 Cada campo fica pesquisável, mesmo sem valor carregado. Use **Available values only** para ver os campos calculáveis no ativo selecionado. Uma condição do screener só aceita o ativo se a expressão puder ser avaliada e retornar verdadeiro.

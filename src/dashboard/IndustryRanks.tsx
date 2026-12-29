@@ -5,7 +5,7 @@ import type { MenuAnchor } from '../ActionMenu.tsx';
 import { industryLevels, INDUSTRY_LEVELS, industryMembers, industryPeriods, INDUSTRY_PERIODS, industryRows } from './industryRanks.ts';
 import type { IndustryPeriod, IndustryRanksSettings, IndustryRow } from './industryRanks.ts';
 import { FlagIcon, FlagPalette } from './MarketFlags.tsx';
-import { setWatchFlag } from './marketData.ts';
+import { marketCompanies, setWatchFlag } from './marketData.ts';
 import type { MarketData, UpdateMarket, WatchFlag } from './marketData.ts';
 import { rankPerformance } from './performanceChart.ts';
 import { PerformanceRows } from './PerformanceChart.tsx';
@@ -14,7 +14,7 @@ import { normalizeSearch, SearchField } from './SearchField.tsx';
 type RankProps = { data: MarketData; settings: IndustryRanksSettings; onSettings: (settings: IndustryRanksSettings) => void };
 
 function industrySource(data: MarketData) {
-  return { history: data.industryRankHistory ?? { current: {} }, quotes: data.watchMetrics, companies: data.companies ?? {} };
+  return { history: data.industryRankHistory ?? { current: {} }, quotes: data.watchMetrics, companies: marketCompanies(data) };
 }
 
 const modes = { rank: 'Rank', change: 'Rank Change' } as const;

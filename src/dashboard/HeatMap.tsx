@@ -4,6 +4,7 @@ import { BubbleChartPicker } from './BubbleChartPicker.tsx';
 import { bubbleSourceGroups } from './bubbleChart.ts';
 import { HEAT_FIELDS, heatGroups, heatLayout, heatMapSymbols, heatMapView, isHeatField } from './heatMap.ts';
 import type { HeatField, HeatIndustry, HeatMapSettings, HeatMapView, HeatRect, HeatSector } from './heatMap.ts';
+import { marketCompanies } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 
 type HeatMapProps = {
@@ -48,7 +49,7 @@ export function HeatMap({ data, settings, selected, selectSymbol, failed }: Omit
   const groups = useMemo(() => {
     const symbols = heatMapSymbols(data, source);
     const priced = source?.kind === 'overview' ? symbols.filter(symbol => Number.isFinite(data.watchMetrics?.[symbol]?.PRICE)) : symbols;
-    return heatGroups(priced, data.watchMetrics, data.companies, view);
+    return heatGroups(priced, data.watchMetrics, marketCompanies(data), view);
   }, [source, data, view]);
 
   return <section className="heat-map" aria-label="Heat Map">

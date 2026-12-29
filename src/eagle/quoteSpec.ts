@@ -1,4 +1,4 @@
-import type { UniverseDirectory } from './universes.ts';
+import { CLASSIFICATION_LEVELS, type UniverseDirectory } from './universes.ts';
 
 // A 5,000-member universe is paged in the worker. Only calculated values cross
 // the network, never the source candles or third-party API credentials.
@@ -10,7 +10,7 @@ type QuoteGroup={symbols:string[]; fields:string[]};
 export type QuoteDemand=QuoteGroup & {directory:boolean; groups?:QuoteGroup[]};
 export type QuoteRow={symbol:string; asOf:string; revision?:number; values:Record<string,number|string|null>};
 export type QuoteData={rows:QuoteRow[]; directory?:UniverseDirectory};
-export const profileFields=new Set(['sector','industry','sp500','nasdaq100','dowJones','russell2000']);
+export const profileFields=new Set<string>([...CLASSIFICATION_LEVELS,'sp500','nasdaq100','dowJones','russell2000']);
 
 export function acceptsQuoteBatch(symbols:string[],fields:string[]) {
   return symbols.length>0 && symbols.length<=QUOTE_BATCH_SIZE && new Set(symbols).size===symbols.length &&

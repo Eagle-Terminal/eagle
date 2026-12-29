@@ -133,6 +133,21 @@ type ChartSeries = {
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
 
+/**
+ * Ordem dos painéis a partir do `abovePrice` de cada indicador. Tem que ser chamada por todo
+ * efeito que cria ou remove painel: `addPane` põe no fim da pilha, então um painel refeito desce
+ * para baixo do preço até alguém reordenar. Quando a ordem já está certa, `orderPanes` não faz nada.
+ */
+function orderStudyPanes(chart: Chart, current: ChartSeries, indicators: ChartSettings['indicators']) {
+  const above: Pane[] = [], below: Pane[] = [];
+  for (const indicator of indicators) {
+    const pane = current.relativeStrength.get(indicator.id)?.pane ?? current.technical.get(indicator.id)?.pane ??
+      (indicator.kind === 'volume' ? current.volumePane : undefined);
+    if (pane && pane !== current.pane) (indicator.abovePrice ? above : below).push(pane);
+  }
+  chart.orderPanes([...above, current.pane, ...below]);
+}
+
 function showPriceBadges({ pane, priceBadges, countdown }: ChartSeries, bar?: Bar) {
   pane.setBadges(bar && countdown ? [...priceBadges, { price: bar.close, color: '#1e1f23', textColor: '#d1d2d6', text: countdown, attachBelow: true }] : priceBadges);
 }
@@ -478,11 +493,12 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       } else series.applyOptions(options);
       series.setData(data);
     }
-    const activeRs = new Set(indicators.filter(item => {
-      if (!item.rs) return false;
-      const ticker = item.rs.benchmark;
-      return isHistorySymbol(ticker) && !!benchmarks?.[ticker];
-    }).map(item => item.id));
+    // O painel do RS acompanha o indicador, não a cobertura do benchmark. A série do benchmark
+    // deixa de cobrir a janela em coisas rotineiras — rolar para trás, a vela viva dele atrasada
+    // em relação à do ativo — e destruir o painel nessas horas o fazia piscar e voltar no fim da
+    // pilha, abaixo do preço. Sem cobertura a linha fica vazia e a nota "RS Line unavailable for
+    // this range" avisa.
+    const activeRs = new Set(indicators.filter(item => item.rs && isHistorySymbol(item.rs.benchmark)).map(item => item.id));
     for (const [id, existing] of current.relativeStrength) {
       if (activeRs.has(id)) continue;
       chart.removePane(existing.pane);
@@ -508,32 +524,35 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       for (const series of [study.line, study.first, study.second]) series.applyOptions(studyLineOptions(indicator));
     }
     const volume = indicators.find(indicator => indicator.kind === 'volume');
-    if (!volume) {
-      if (current.volumePane) chart.removePane(current.volumePane);
+    if (!volume && current.volumePane) {
+      chart.removePane(current.volumePane);
       current.volumePane = undefined;
-      return;
     }
-    current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
-    const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
-    const inputs = volume.study;
-    const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
-    const down = inputs?.customColors ? String(inputs.down ?? '#ef4444') : appearance.down;
-    columns.applyOptions({ color: volume.color, ...studyLineOptions(volume) });
-    const data = current.results.get(volume.id, [volume, bars, up, down], () => ({
-      columns: bars.map((bar, i) => ({
-        value: bar.volume,
-        color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
-      })),
-      average: inputs?.averageOn === false ? [] : sma(bars.map(bar => bar.volume), Number(inputs?.average ?? 20)).map(value => ({ value })),
-    }));
-    columns.setData(data.columns);
-    const existing = current.volumePane.series[1];
-    if (inputs?.averageOn !== false) {
-      const color = String(inputs?.averageColor ?? '#2563eb');
-      const average = existing ?? current.volumePane.addSeries('line', { color });
-      average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
-      average.setData(data.average);
-    } else if (existing) current.volumePane.removeSeries(existing);
+    if (volume) {
+      current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
+      const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
+      const inputs = volume.study;
+      const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
+      const down = inputs?.customColors ? String(inputs.down ?? '#ef4444') : appearance.down;
+      columns.applyOptions({ color: volume.color, ...studyLineOptions(volume) });
+      const data = current.results.get(volume.id, [volume, bars, up, down], () => ({
+        columns: bars.map((bar, i) => ({
+          value: bar.volume,
+          color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
+        })),
+        average: inputs?.averageOn === false ? [] : sma(bars.map(bar => bar.volume), Number(inputs?.average ?? 20)).map(value => ({ value })),
+      }));
+      columns.setData(data.columns);
+      const existing = current.volumePane.series[1];
+      if (inputs?.averageOn !== false) {
+        const color = String(inputs?.averageColor ?? '#2563eb');
+        const average = existing ?? current.volumePane.addSeries('line', { color });
+        average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
+        average.setData(data.average);
+      } else if (existing) current.volumePane.removeSeries(existing);
+    }
+    // a ordem vem junto do ciclo de vida: painel criado ou removido aqui já entra no lugar certo
+    orderStudyPanes(chart, current, indicators);
   }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down, benchmarks, rsMinutes, rsThrough]);
   useLayoutEffect(() => {
     const current = view.current;
@@ -625,6 +644,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.price.setData(coloring.length ? paintPriceBars(prices, coloring) : prices);
       current.hasStudyBarColors = coloring.length > 0;
     }
+    orderStudyPanes(chart, current, indicators);
     if (visibleProfiles.length) return chart.on('range', refreshProfiles);
   }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes, builderResults]);
 
@@ -646,12 +666,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         if (series) seriesByStudy.set(id, { series: [series] });
       }
     }
-    const above: Pane[] = [], below: Pane[] = [];
-    for (const indicator of indicators) {
-      const pane = seriesByStudy.get(indicator.id)?.pane;
-      if (pane && pane !== current.pane) (indicator.abovePrice ? above : below).push(pane);
-    }
-    chart.orderPanes([...above, current.pane, ...below]);
+    orderStudyPanes(chart, current, indicators);
     setStudySeries(seriesByStudy);
   }, [chart, bars, daily, indicators, timeframe, extended, type, appearance.up, appearance.down, builderResults]);
   return studySeries;

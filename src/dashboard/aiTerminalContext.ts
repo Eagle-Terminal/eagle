@@ -1,9 +1,9 @@
 import type { TerminalSection, TerminalTurn } from './aiTerminal.ts';
-import { validTicker, watchSymbolsFor } from './marketData.ts';
+import { marketCompanies, validTicker, watchSymbolsFor } from './marketData.ts';
 import type { MarketData } from './marketData.ts';
 
 export function terminalMetricSymbols(data: MarketData) {
-  const available = [...Object.keys(data.fundamentals ?? {}), ...Object.keys(data.companies ?? {}),
+  const available = [...Object.keys(data.fundamentals ?? {}), ...Object.keys(marketCompanies(data)),
     ...data.lists.flatMap(list => list.symbols)].filter(validTicker).sort();
   return [...new Set([...(data.symbol ? [data.symbol] : []), ...available])];
 }
@@ -18,7 +18,7 @@ Pick<TerminalTurn, 'reply' | 'context' | 'symbols' | 'sections'> {
   const context = lists.map(list => list.name);
 
   if (symbol) {
-    const company = data.companies?.[symbol];
+    const company = marketCompanies(data)[symbol];
     reply.push(`${symbol} is the active symbol in Eagle.`);
     const rows = [
       { label: 'Sector', value: company?.sector },
@@ -36,7 +36,7 @@ Pick<TerminalTurn, 'reply' | 'context' | 'symbols' | 'sections'> {
 
   const sectors = new Map<string, number>();
   for (const ticker of listed) {
-    const sector = data.companies?.[ticker]?.sector?.trim();
+    const sector = marketCompanies(data)[ticker]?.sector?.trim();
     if (sector) sectors.set(sector, (sectors.get(sector) ?? 0) + 1);
   }
   if (sectors.size) sections.push({
