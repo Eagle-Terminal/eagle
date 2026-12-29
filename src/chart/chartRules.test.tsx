@@ -225,6 +225,25 @@ it('shows and saves a separate right margin only in Static mode', async () => {
   assert.equal(margin()?.value, '12');
 });
 
+it('restores the interactive margin on screen when leaving Static at the latest bar', async () => {
+  const service = chartService();
+  try {
+    const { control } = await open(service, 'AAPL', '1D', { advanced: { rightMargin: 10 } });
+    const scale = control.chart!.timeScale;
+    await click(byLabel('Open chart settings'));
+    const mode = document.querySelector<HTMLSelectElement>('[aria-label="Chart settings"] select')!;
+    mode.value = 'static';
+    await dispatch(mode, new window.Event('change', { bubbles: true }));
+    const input = document.querySelector<HTMLInputElement>('[data-setting-key="staticRightMargin"] input')!;
+    input.value = '0';
+    await dispatch(input, new window.FocusEvent('focusout', { bubbles: true }));
+    assert.equal(scale.rightOffset, 0);
+    mode.value = 'interactive';
+    await dispatch(mode, new window.Event('change', { bubbles: true }));
+    assert.equal(scale.rightOffset, 10);
+  } finally { service.close(); }
+});
+
 it('keeps the chart menu and the focus until a choice is saved', async () => {
   let answer = async () => false;
   await render(<ChartPanel symbol={null} header={({ open }) => <button type="button" aria-label="Open chart tools"
