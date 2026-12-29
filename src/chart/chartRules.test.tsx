@@ -238,8 +238,14 @@ it('restores the interactive margin on screen when leaving Static at the latest 
     input.value = '0';
     await dispatch(input, new window.FocusEvent('focusout', { bubbles: true }));
     assert.equal(scale.rightOffset, 0);
+    for (const timeframe of ['1W', '1D'] as const) {
+      await act(async () => control.setTimeframe(timeframe));
+      await settle(service);
+      assert.equal(scale.rightOffset, 0, timeframe);
+    }
     mode.value = 'interactive';
     await dispatch(mode, new window.Event('change', { bubbles: true }));
+    await settle(service);
     assert.equal(scale.rightOffset, 10);
   } finally { service.close(); }
 });
