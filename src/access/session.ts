@@ -62,6 +62,17 @@ function sameSession(current: Session | null, verified: Session) {
   return current?.user.id === verified.user.id && current.access_token === verified.access_token;
 }
 
+// A token rotates inside a Supabase session. A new login gets a different
+// session_id, even for the same user. These claims only establish continuity
+// while the previously verified token is valid. /api/access verifies the new one.
+function sessionId(session: Session): string | undefined {
+  try {
+    const payload = session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(payload));
+    if (claims.sub === session.user.id && typeof claims.session_id === 'string') return claims.session_id;
+  } catch { return undefined; }
+}
+
 export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: AccessState, actor?: Actor, email?: string) => void,
   reload = () => window.location.reload(), prepare?: () => Promise<void>) {
   const project = config.url;
@@ -70,7 +81,7 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   let opened = false;
   let checking: AbortController | undefined;
   let actor: Actor | undefined;
-  let approved: { token: string; tokenUntil: number; accountUntil: number } | undefined;
+  let approved: { token: string; sessionId?: string; tokenUntil: number; accountUntil: number } | undefined;
   let disposed = false;
   let leaving = false;
   let retrySignOut = false;
@@ -108,6 +119,13 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     const { data, error } = await auth.getSession();
     if (error) throw error;
     return data.session;
+  }
+
+  function continuesApproval(session: Session | null) {
+    if (!approved || !session || session.user?.id !== checkedId) return false;
+    const now = Date.now();
+    if (!(now < approved.accountUntil && now < approved.tokenUntil)) return false;
+    return session.access_token === approved.token || (!!approved.sessionId && sessionId(session) === approved.sessionId);
   }
 
   async function check() {
@@ -169,7 +187,8 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
     const end = account.expiresAt ? Date.parse(account.expiresAt) : Infinity;
     if (end <= Date.now()) return lock('expired');
     const alreadyActive = !!approved;
-    approved = { token: verified.access_token, tokenUntil: (verified.expires_at ?? 0) * 1000, accountUntil: end };
+    approved = { token: verified.access_token, sessionId: sessionId(verified),
+      tokenUntil: (verified.expires_at ?? 0) * 1000, accountUntil: end };
     window.clearTimeout(expiry);
     if (end - Date.now() < 2_147_483_647) {
       expiry = window.setTimeout(() => lock('expired'), end - Date.now());
@@ -191,7 +210,8 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         changeDocument();
         return null;
       }
-      return current.access_token;
+      // Keep using the verified token until the background check accepts its replacement.
+      return continuesApproval(current) ? approved.token : null;
     }, config);
     notify('active', account);
   }
@@ -263,18 +283,16 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   }
 
   function storage(event: StorageEvent) {
+    if (event.key === sessionKey && event.newValue && stillApproved()) return focus();
     if (event.key === null || event.key === sessionKey) sessionChanged();
   }
 
-  // Storage can only confirm continuity of an already approved session. It
-  // cannot open the terminal. Check synchronously before the tab paints, even
-  // if another tab's storage event has not arrived yet.
-  function stillApproved() {
-    const now = Date.now();
-    if (!approved || now >= approved.accountUntil || !(now < approved.tokenUntil)) return false;
+  // Check synchronously before the tab paints, even if another tab's
+  // storage event has not arrived yet. Storage can never open the terminal.
+  function stillApproved(eventSession?: Session) {
     try {
-      const saved = JSON.parse(localStorage.getItem(sessionKey) ?? 'null');
-      return saved?.user?.id === checkedId && saved.access_token === approved.token;
+      const saved: Session | null = JSON.parse(localStorage.getItem(sessionKey) ?? 'null');
+      return (!eventSession || sameSession(saved, eventSession)) && continuesApproval(saved);
     } catch { return false; }
   }
 
@@ -288,10 +306,8 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
   // Events can arrive out of order. They can close the gate, never open it.
   openingMark('watch');
   const { data: { subscription } } = auth.onAuthStateChange((event, session) => {
-    // Supabase also emits SIGNED_IN on tab return. Share the in-flight
-    // verification instead of hiding the workspace or restarting the request.
-    if (event === 'SIGNED_IN' && session && session.user.id === checkedId &&
-        session.access_token === approved?.token && stillApproved()) focus();
+    // Supabase can emit both events around one renewal. Share the in-flight check.
+    if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session && stillApproved(session)) focus();
     else sessionChanged();
   });
   const interval = window.setInterval(refresh, 60_000);
