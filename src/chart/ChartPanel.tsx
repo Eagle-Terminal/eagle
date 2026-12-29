@@ -1338,6 +1338,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const emptyRange = !!range && !history.loading && !history.error && bars.length > 0 && !fixed;
   useLayoutEffect(() => {
     if (!chart) return;
+    const leavingStatic = chart.viewportLocked && !settings.staticMode;
     chart.viewportLocked = !!settings.staticMode;
     const margin = settings.staticRightMargin;
     if (fixed) chart.setFixedViewport({ ...fixed, margin });
@@ -1345,6 +1346,11 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       const current = chart.timeScale.visibleDataRange();
       chart.setFixedViewport(current.from <= current.to ? { ...current, margin } : null);
     } else chart.setFixedViewport(null);
+    if (leavingStatic && chart.timeScale.lastCenterVisible()) {
+      chart.setRightMargin(chart.timeScale.options.rightOffset);
+      const target = placement.current.target;
+      if (target?.follow) placement.current.target = followingNow(chart, target);
+    }
   }, [chart, fixed, range, bars, settings.staticMode, settings.staticRightMargin]);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
