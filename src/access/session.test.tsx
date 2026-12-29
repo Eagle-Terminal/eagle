@@ -26,7 +26,7 @@ function stubAuth() {
   let session: Session | null = null;
   let listener: (event: string, next: Session | null) => void = () => {};
   const setShared = (next: Session | null) => { session = next; };
-  const announce = (next: Session | null) => listener(next ? 'SIGNED_IN' : 'SIGNED_OUT', next);
+  const announce = (next: Session | null, event = next ? 'SIGNED_IN' : 'SIGNED_OUT') => listener(event, next);
   const emit = (next: Session | null) => { setShared(next); announce(next); };
   const auth = {
     getSession: async () => ({ data: { session } }),
@@ -436,6 +436,56 @@ test('returning to the same session shares a silent check with focus and Supabas
   assert.deepEqual(states, ['revoked']);
   assert.throws(() => accountStorageKey('draft'));
   await assert.rejects(eagleFetch('/api/chart-history'));
+});
+
+test('a token renewal keeps the workspace and in-flight requests alive until the new token is checked', async t => {
+  const { auth, emit, announce, setShared } = stubAuth();
+  const key = authStorageKey(project);
+  const token = (session_id: string, version: number) => ({
+    ...alice,
+    access_token: 'header.' + Buffer.from(JSON.stringify({ session_id, sub: alice.user.id, version })).toString('base64url') + '.signature',
+  });
+  const first = token('original', 1);
+  const renewed = token('original', 2);
+  const decision = Promise.withResolvers<Response>();
+  const history = Promise.withResolvers<Response>();
+  const states: AccessState[] = [];
+  const checks: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/chart-history') return history.promise;
+    checks.push(new Headers(init.headers).get('authorization')!);
+    return checks.length === 1 ? response('active') : decision.promise;
+  });
+  const watcher = watchAccess(auth, config, state => states.push(state));
+  t.after(() => { watcher.close(); localStorage.removeItem(key); });
+  localStorage.setItem(key, JSON.stringify(first));
+  emit(first);
+  await flush();
+  const generation = storageGeneration();
+  const request = eagleFetch('/api/chart-history');
+  await flush();
+  setShared(renewed);
+  localStorage.setItem(key, JSON.stringify(renewed));
+  window.dispatchEvent(new window.StorageEvent('storage', { key, newValue: JSON.stringify(renewed) }));
+  announce(renewed, 'TOKEN_REFRESHED');
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  await flush();
+  assert.deepEqual(states, ['checking', 'active']);
+  assert.deepEqual(checks, [first, renewed].map(s => 'Bearer ' + s.access_token));
+  assert.match(accountStorageKey('draft'), /alice/);
+  history.resolve(Response.json([]));
+  assert.equal((await request).ok, true);
+  decision.resolve(response('active'));
+  await flush();
+  assert.equal(storageGeneration(), generation);
+  assert.deepEqual(states, ['checking', 'active']);
+
+  const replacement = token('different', 3);
+  localStorage.setItem(key, JSON.stringify(replacement));
+  setShared(replacement);
+  announce(replacement, 'TOKEN_REFRESHED');
+  assert.equal(states.at(-1), 'checking');
+  assert.throws(() => accountStorageKey('draft'));
 });
 
 test('visibility locks synchronously when the stored session changed, disappeared or cannot be read', async t => {
