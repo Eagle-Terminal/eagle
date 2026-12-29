@@ -192,6 +192,39 @@ const viewOf = (chart: Chart) => ({ spacing: chart.timeScale.spacing, rightOffse
 const timeAtX = (chart: Chart, x: number) => chart.timeAt(Math.round(chart.timeScale.xToIndex(x)));
 const priceRange = (chart: Chart) => [chart.panes[0].scale.yToPrice(0), chart.panes[0].scale.yToPrice(300)];
 
+it('shows and saves a separate right margin only in Static mode', async () => {
+  let saved = DEFAULT_CHART;
+  function Panel() {
+    const [settings, update] = useState(DEFAULT_CHART);
+    return <ChartPanel symbol={null} header={({ open, timeControls }) => <>{timeControls}<button type="button"
+      aria-label="Open chart settings" onClick={event => open('settings', event.currentTarget)} /></>}
+      settings={settings} library={DEFAULT_CHART_LIBRARY} update={async patch => {
+        saved = patch(settings);
+        update(saved);
+        return true;
+      }} updateLibrary={() => {}} panelId="static" syncGroup={new ChartSyncGroup()} />;
+  }
+  await render(<Panel/>);
+  await click(byLabel('Open chart settings'));
+  const mode = document.querySelector<HTMLSelectElement>('[aria-label="Chart settings"] select')!;
+  const margin = () => document.querySelector<HTMLInputElement>('[data-setting-key="staticRightMargin"] input');
+  assert.equal(margin(), null);
+  async function setMode(value: string) {
+    mode.value = value;
+    await dispatch(mode, new window.Event('change', { bubbles: true }));
+  }
+  await setMode('static');
+  assert.equal(margin()?.closest('label')?.previousElementSibling, mode.closest('label'));
+  margin()!.value = '12';
+  await dispatch(margin()!, new window.FocusEvent('focusout', { bubbles: true }));
+  assert.equal(saved.staticRightMargin, 12);
+  assert.equal(saved.appearance.advanced?.rightMargin, DEFAULT_CHART.appearance.advanced?.rightMargin);
+  await setMode('interactive');
+  assert.equal(margin(), null);
+  await setMode('static');
+  assert.equal(margin()?.value, '12');
+});
+
 it('keeps the chart menu and the focus until a choice is saved', async () => {
   let answer = async () => false;
   await render(<ChartPanel symbol={null} header={({ open }) => <button type="button" aria-label="Open chart tools"

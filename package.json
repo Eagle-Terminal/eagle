@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "node ./node_modules/typescript/bin/tsc --noEmit && vite build",
+    "build": "node --test server/vercelPackage.test.mjs && node ./node_modules/typescript/bin/tsc --noEmit && vite build",
     "preview": "node server/web.mjs",
     "start": "node server/web.mjs",
     "registry:generate": "node scripts/generate-eagle-inventory.mjs",

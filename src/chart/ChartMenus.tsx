@@ -12,6 +12,7 @@ import { FieldMenu } from './FieldPopover.tsx';
 import { EVENT_KINDS } from './chartAppearance.ts';
 import { EVENT_KEYS } from './chartInfo.ts';
 import { DEFAULT_DATA_BAR } from './chartDataBar.ts';
+import { MAX_STATIC_MARGIN } from './staticChart.ts';
 import { DataBarSettings } from './DataBarSettings.tsx';
 import type { Fundamentals } from '../metrics/metricSections.ts';
 import { SYNC_FIELDS } from './chartSync.ts';
@@ -280,6 +281,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const dataBox = resolveDataBox(appearance.dataBox);
   const looking = tab === 'Data Bar' || tab === 'Wings' ? '' : query.trim().toLowerCase();
   const matches = (label: string, section: typeof tab) => looking ? label.toLowerCase().includes(looking) : tab === section;
+  const showStaticMargin = settings.staticMode && matches('Right margin (bars) Static', 'Chart');
   function resetTab() {
     const { grid, crosshair, up, down, scale, background, showLegend, showOhlc, showVolume } = DEFAULT_APPEARANCE;
     if (tab === 'Data Bar' || tab === 'Wings') return;
@@ -297,7 +299,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
   const intraday = isIntraday(settings.timeframe);
   // Regular and Extended apply only to the stocks and funds, on the intraday timeframes.
   const sessions = intraday && !continuous;
-  const supportedField = (key: string) => (key !== 'sessionBreaks' || intraday) && key !== 'extendedLabels';
+  const supportedField = (key: string) => (key !== 'sessionBreaks' || intraday) && key !== 'extendedLabels' &&
+    !(settings.staticMode && key === 'rightMargin');
   // A busca mostra uma lista de "campo . secao" e pula ate ele, como no Lab.
   const results = !looking ? [] : CHART_APPEARANCE_GROUPS.flatMap(group => {
     const only = appearanceGroupTypes(group);
@@ -511,6 +514,9 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
           change(current => ({ ...current, staticMode: staticMode || undefined, staticRange: undefined }));
         }}><option value="interactive">Interactive</option><option value="static">Static</option></select>
       </label>}
+      {showStaticMargin && <StudySettingField field={{ type: 'number', key: 'staticRightMargin', label: 'Right margin (bars)',
+        min: 0, max: MAX_STATIC_MARGIN, step: 1, initial: 0 }} value={settings.staticRightMargin}
+        change={value => change(current => ({ ...current, staticRightMargin: Number(value) }))} />}
       {tab === 'Wings' && wingSettings}
       {tab === 'Data Bar' && <DataBarSettings bar={appearance.dataBar ?? DEFAULT_DATA_BAR} query={query}
         symbol={symbol} fundamentals={fundamentals} localValues={localValues} clearSearch={() => setQuery('')}
@@ -520,7 +526,7 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       {tab === 'Wings' ? null : looking ? <div className="chart-settings-results">
         {results.map(result => <button key={result.section + result.key} type="button"
           onClick={() => goTo(result)}>{result.label} · {result.section}</button>)}
-        {!results.length && !matches('Chart mode Static Interactive', 'Chart') && <p className="chart-menu-empty">No results found</p>}
+        {!results.length && !showStaticMargin && !matches('Chart mode Static Interactive', 'Chart') && <p className="chart-menu-empty">No results found</p>}
       </div> : <>
         {renderGroups(title => !AFTER_DATA_BOX.includes(title))}
         {dataBoxSection}

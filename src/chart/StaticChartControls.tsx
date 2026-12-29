@@ -33,7 +33,10 @@ export function StaticChartControls({ settings, bars, change }: {
 
   return <div className="chart-static-tools" role="group" aria-label="Static chart range">
     <label className="chart-static-field">Period<select value={settings.timeframe}
-      onChange={event => change(current => ({ ...current, timeframe: event.target.value as Timeframe }))}>
+      onChange={event => {
+        const timeframe = event.currentTarget.value as Timeframe;
+        change(current => ({ ...current, timeframe }));
+      }}>
       {periods.map(id => <option key={id} value={id}>{id === '12M' ? 'Yearly' : timeframeInfo(id).name}</option>)}
     </select></label>
     <div className="chart-static-field">

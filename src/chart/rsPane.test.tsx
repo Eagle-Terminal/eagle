@@ -1,0 +1,69 @@
+// O painel da linha de RS acompanha o indicador, não a cobertura do benchmark. Sem cobertura — aqui um
+// SPY listado depois do começo do gráfico, como quando se rola para trás ou a vela viva do benchmark
+// atrasa — o painel era destruído e refeito, e `addPane` o devolvia no fim da pilha: ele piscava e
+// descia para baixo do preço mesmo com `abovePrice` salvo.
+import { cleanup, render } from '../../test/render.mjs';
+import assert from 'node:assert/strict';
+import { afterEach, describe, it, mock } from 'node:test';
+import { useState } from 'react';
+import ChartPanel from './ChartPanel.tsx';
+import { Chart } from './engine/chart.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, newIndicator } from './chartSettings.ts';
+import type { ChartSettings } from './chartSettings.ts';
+import { ChartSyncGroup } from './chartSync.ts';
+import { configureHistoryCache } from './historyPilot.ts';
+import { configureLiveSessions } from './liveSession.ts';
+import { chartService, settle } from '../../test/chartFlow.mjs';
+
+type Service = ReturnType<typeof chartService>;
+
+afterEach(async () => {
+  await cleanup();
+  mock.restoreAll();
+  configureLiveSessions({ reset: true });
+  configureHistoryCache({ reset: true });
+});
+
+/** O painel com a linha de RS acima do preço, como fica para quem a arrastou para cima. */
+async function openWithRs(service: Service) {
+  mock.method(globalThis, 'fetch', service.fetch);
+  const setTimes = mock.method(Chart.prototype, 'setTimes');
+  const indicators: ChartSettings['indicators'] = [
+    { ...newIndicator('rsline', 'rs'), abovePrice: true },
+    newIndicator('volume', 'volume'),
+  ];
+  function Panel() {
+    const [settings] = useState<ChartSettings>({ ...DEFAULT_CHART, indicators });
+    return <ChartPanel symbol="AAPL" header={() => null} settings={settings} library={DEFAULT_CHART_LIBRARY}
+      update={async () => true} updateLibrary={() => {}} panelId="rs" syncGroup={new ChartSyncGroup()}
+      views={{}} saveView={() => {}} />;
+  }
+  await render(<Panel />);
+  await settle(service);
+  return setTimes.mock.calls.at(-1)?.this as Chart;
+}
+
+/** Quantas séries cada painel tem, de cima para baixo: 3 é o RS (linha e duas médias), 1 o preço, 2 o volume. */
+const shape = (chart: Chart) => chart.panes.map(pane => pane.series.length);
+const notes = () => [...document.querySelectorAll('.chart-history-note [role=status]')].map(item => item.textContent).join(' | ');
+
+describe('o painel da linha de RS', () => {
+  it('fica acima do preço quando o benchmark cobre a janela', async () => {
+    const service = chartService();
+    const chart = await openWithRs(service);
+    assert.deepEqual(shape(chart), [3, 1, 2], 'RS acima do preço, volume abaixo');
+    assert.equal(notes(), '', 'sem aviso: o SPY cobre a janela');
+    service.close();
+  });
+
+  it('continua acima do preço quando o benchmark não cobre a janela, com o aviso no lugar da linha', async () => {
+    // O SPY só tem barras a partir de 20 de novembro; o gráfico começa em setembro.
+    const service = chartService({ market: { listed: { SPY: '2026-11-20' } } });
+    const chart = await openWithRs(service);
+    assert.equal(notes(), 'RS Line unavailable for this range', 'o aviso explica a linha vazia');
+    assert.deepEqual(shape(chart), [3, 1, 2], 'o painel fica, e no lugar onde foi posto');
+    const values = chart.panes[0].series[0].data.map(item => (item as { value: number }).value);
+    assert.ok(values.length > 0 && values.every(value => !Number.isFinite(value)), 'a linha fica vazia, sem valor inventado');
+    service.close();
+  });
+});

@@ -6,8 +6,12 @@ const TICKER = /^[A-Z0-9.-]{1,12}$/;
 const limit = 2_000_000;
 const directoryTtl = 5 * 60_000;
 const directoryLimit = 5_000;
+// The four GICS levels, then the index flags. Group and sub-industry have no provider
+// field: they arrive through `supplied`, which the importer keeps across refreshes.
+const levels = ['sector', 'industryGroup', 'industry', 'subIndustry'];
 const classifications = [
-  ['sector', 'LAB-20', 'Sector'], ['industry', 'LAB-21', 'Industry'],
+  ['sector', 'LAB-20', 'Sector'], ['industryGroup', 'LAB-29', 'Group'],
+  ['industry', 'LAB-21', 'Industry'], ['subIndustry', 'LAB-30', 'Sub-Industry'],
   ['sp500', 'LAB-10009', 'S&P 500'], ['nasdaq100', 'LAB-10010', 'Nasdaq 100'],
   ['dowJones', 'LAB-20019', 'Dow Jones'], ['russell2000', 'LAB-20020', 'Russell 2000'],
 ];
@@ -17,7 +21,7 @@ function classify({ profile, supplied }) {
   const row = {};
   for (const [field, id, name] of classifications) {
     const value = supplied?.[id] ?? profile?.[field] ?? profile?.[name];
-    if (field === 'sector' || field === 'industry') {
+    if (levels.includes(field)) {
       if (typeof value === 'string' && value.trim() && value.length <= 128) row[field] = value.trim();
     } else if (typeof value === 'boolean' || value === 0 || value === 1) row[field] = Number(value);
   }

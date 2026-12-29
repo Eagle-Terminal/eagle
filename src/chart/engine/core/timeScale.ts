@@ -24,7 +24,7 @@ export interface IndexRange {
   to: number
 }
 
-export type FixedViewport = IndexRange | { spacing: number }
+export type FixedViewport = (IndexRange | { spacing: number }) & { margin?: number }
 
 export class TimeScale {
   readonly options: TimeScaleOptions
@@ -57,7 +57,7 @@ export class TimeScale {
     const added = count - this.count
     if (added > 0 && this.count > 0 && !this.lastBarVisible()) this.rightOffset -= added
     this.count = count
-    this.clamp()
+    if (!this.applyFixedViewport()) this.clamp()
   }
 
   /** Barras acrescentadas no começo (paginação para trás): a vista não muda. */
@@ -90,14 +90,16 @@ export class TimeScale {
   private applyFixedViewport(): boolean {
     const view = this.fixed
     if (!view || !this.width) return false
-    this.spacing = 'spacing' in view ? view.spacing : this.width / (view.to - view.from + 1)
-    this.rightOffset = 'spacing' in view ? 0 : view.to - this.last
+    const margin = view.margin ?? 0
+    this.spacing = 'spacing' in view ? Math.min(view.spacing, this.width / (margin + 1))
+      : this.width / (view.to - view.from + 1 + margin)
+    this.rightOffset = margin + ('spacing' in view ? 0 : view.to - this.last)
     return true
   }
 
   /** Índices com alguma parte na tela (inclui as barras vazias à direita). */
   visibleRange(): IndexRange {
-    if (this.fixed && 'from' in this.fixed) return this.fixed
+    if (this.fixed && 'from' in this.fixed) return { from: this.fixed.from, to: this.fixed.to }
     return { from: Math.floor(this.xToIndex(0) + 0.5), to: Math.ceil(this.xToIndex(this.width) - 0.5) }
   }
 

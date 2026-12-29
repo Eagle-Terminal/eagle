@@ -47,7 +47,7 @@ import { meter } from '../eagleTimings.ts';
 import { useChartWants } from './symbolPrefetch.ts';
 import { retryLiveSession } from './liveSession.ts';
 import { useOpeningDeadline } from './openingSession.ts';
-import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
+import { intradayBase, intradayMinutes, sameBar, STATIC_INTRADAY_TIMEFRAMES } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
   placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
@@ -132,6 +132,21 @@ type ChartSeries = {
   relativeStrength: Map<string, RsSeries>;
   technical: Map<string, { pane: Pane; lines: Map<string, Series>; readout?: StudyReadout }>;
 };
+
+/**
+ * Ordem dos painéis a partir do `abovePrice` de cada indicador. Tem que ser chamada por todo
+ * efeito que cria ou remove painel: `addPane` põe no fim da pilha, então um painel refeito desce
+ * para baixo do preço até alguém reordenar. Quando a ordem já está certa, `orderPanes` não faz nada.
+ */
+function orderStudyPanes(chart: Chart, current: ChartSeries, indicators: ChartSettings['indicators']) {
+  const above: Pane[] = [], below: Pane[] = [];
+  for (const indicator of indicators) {
+    const pane = current.relativeStrength.get(indicator.id)?.pane ?? current.technical.get(indicator.id)?.pane ??
+      (indicator.kind === 'volume' ? current.volumePane : undefined);
+    if (pane && pane !== current.pane) (indicator.abovePrice ? above : below).push(pane);
+  }
+  chart.orderPanes([...above, current.pane, ...below]);
+}
 
 function showPriceBadges({ pane, priceBadges, countdown }: ChartSeries, bar?: Bar) {
   pane.setBadges(bar && countdown ? [...priceBadges, { price: bar.close, color: '#1e1f23', textColor: '#d1d2d6', text: countdown, attachBelow: true }] : priceBadges);
@@ -478,11 +493,12 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       } else series.applyOptions(options);
       series.setData(data);
     }
-    const activeRs = new Set(indicators.filter(item => {
-      if (!item.rs) return false;
-      const ticker = item.rs.benchmark;
-      return isHistorySymbol(ticker) && !!benchmarks?.[ticker];
-    }).map(item => item.id));
+    // O painel do RS acompanha o indicador, não a cobertura do benchmark. A série do benchmark
+    // deixa de cobrir a janela em coisas rotineiras — rolar para trás, a vela viva dele atrasada
+    // em relação à do ativo — e destruir o painel nessas horas o fazia piscar e voltar no fim da
+    // pilha, abaixo do preço. Sem cobertura a linha fica vazia e a nota "RS Line unavailable for
+    // this range" avisa.
+    const activeRs = new Set(indicators.filter(item => item.rs && isHistorySymbol(item.rs.benchmark)).map(item => item.id));
     for (const [id, existing] of current.relativeStrength) {
       if (activeRs.has(id)) continue;
       chart.removePane(existing.pane);
@@ -508,32 +524,35 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       for (const series of [study.line, study.first, study.second]) series.applyOptions(studyLineOptions(indicator));
     }
     const volume = indicators.find(indicator => indicator.kind === 'volume');
-    if (!volume) {
-      if (current.volumePane) chart.removePane(current.volumePane);
+    if (!volume && current.volumePane) {
+      chart.removePane(current.volumePane);
       current.volumePane = undefined;
-      return;
     }
-    current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
-    const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
-    const inputs = volume.study;
-    const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
-    const down = inputs?.customColors ? String(inputs.down ?? '#ef4444') : appearance.down;
-    columns.applyOptions({ color: volume.color, ...studyLineOptions(volume) });
-    const data = current.results.get(volume.id, [volume, bars, up, down], () => ({
-      columns: bars.map((bar, i) => ({
-        value: bar.volume,
-        color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
-      })),
-      average: inputs?.averageOn === false ? [] : sma(bars.map(bar => bar.volume), Number(inputs?.average ?? 20)).map(value => ({ value })),
-    }));
-    columns.setData(data.columns);
-    const existing = current.volumePane.series[1];
-    if (inputs?.averageOn !== false) {
-      const color = String(inputs?.averageColor ?? '#2563eb');
-      const average = existing ?? current.volumePane.addSeries('line', { color });
-      average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
-      average.setData(data.average);
-    } else if (existing) current.volumePane.removeSeries(existing);
+    if (volume) {
+      current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
+      const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
+      const inputs = volume.study;
+      const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
+      const down = inputs?.customColors ? String(inputs.down ?? '#ef4444') : appearance.down;
+      columns.applyOptions({ color: volume.color, ...studyLineOptions(volume) });
+      const data = current.results.get(volume.id, [volume, bars, up, down], () => ({
+        columns: bars.map((bar, i) => ({
+          value: bar.volume,
+          color: volume.colorByBar ? (bar.close >= (inputs?.previousClose !== false ? bars[i - 1]?.close ?? bar.open : bar.open) ? up : down) : volume.color,
+        })),
+        average: inputs?.averageOn === false ? [] : sma(bars.map(bar => bar.volume), Number(inputs?.average ?? 20)).map(value => ({ value })),
+      }));
+      columns.setData(data.columns);
+      const existing = current.volumePane.series[1];
+      if (inputs?.averageOn !== false) {
+        const color = String(inputs?.averageColor ?? '#2563eb');
+        const average = existing ?? current.volumePane.addSeries('line', { color });
+        average.applyOptions({ color, lineWidth: volume.width, ...studyLineOptions(volume) });
+        average.setData(data.average);
+      } else if (existing) current.volumePane.removeSeries(existing);
+    }
+    // a ordem vem junto do ciclo de vida: painel criado ou removido aqui já entra no lugar certo
+    orderStudyPanes(chart, current, indicators);
   }, [chart, bars, daily, timeframe, extended, indicators, appearance.up, appearance.down, benchmarks, rsMinutes, rsThrough]);
   useLayoutEffect(() => {
     const current = view.current;
@@ -625,6 +644,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.price.setData(coloring.length ? paintPriceBars(prices, coloring) : prices);
       current.hasStudyBarColors = coloring.length > 0;
     }
+    orderStudyPanes(chart, current, indicators);
     if (visibleProfiles.length) return chart.on('range', refreshProfiles);
   }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes, builderResults]);
 
@@ -646,12 +666,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         if (series) seriesByStudy.set(id, { series: [series] });
       }
     }
-    const above: Pane[] = [], below: Pane[] = [];
-    for (const indicator of indicators) {
-      const pane = seriesByStudy.get(indicator.id)?.pane;
-      if (pane && pane !== current.pane) (indicator.abovePrice ? above : below).push(pane);
-    }
-    chart.orderPanes([...above, current.pane, ...below]);
+    orderStudyPanes(chart, current, indicators);
     setStudySeries(seriesByStudy);
   }, [chart, bars, daily, indicators, timeframe, extended, type, appearance.up, appearance.down, builderResults]);
   return studySeries;
@@ -888,7 +903,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const pilotSymbol = historySymbolFor(symbol);
   // Every symbol has the daily timeframes, grouped from its daily bars, and the intraday ones, grouped by session from
   // its 1m, 5m or 30m bars.
-  const symbolTimeframes = historyTimeframesFor(pilotSymbol);
+  const range = settings.staticMode ? settings.staticRange : undefined;
+  const symbolTimeframes = historyTimeframesFor(pilotSymbol,
+    settings.staticMode || STATIC_INTRADAY_TIMEFRAMES.some(id => id === settings.timeframe));
   const pilotTimeframe = symbolTimeframes.find(item => item === settings.timeframe);
   // The stored series the chart reads: 1D for every daily timeframe, an intraday base for the others.
   const pilotInterval = pilotTimeframe && historyIntervalOf(pilotTimeframe);
@@ -944,7 +961,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const reopened = stored && !fromThisPage ? openingView(stored, margin) : stored;
     let target: PlacedView | null = null;
     let switchTo: SwitchRequest | undefined;
-    if (opening || fromTemplate || sharedViewChanged) target = fromTemplate ?? (sharedViewChanged ? stored : null) ?? reopened ?? null;
+    // An explicit static range owns the destination, even when switching from a historical window.
+    if (range) target = null;
+    else if (opening || fromTemplate || sharedViewChanged) target = fromTemplate ?? (sharedViewChanged ? stored : null) ?? reopened ?? null;
     else if (pilotTimeframe) {
       // A switch in the same tab (the 300-bar rule): the zoom, where the chart was and the space after the newest bar,
       // all from the screen, also on an interval with a saved view.
@@ -1026,7 +1045,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (!sized) return;
     if (plotCapacity(chart, followingSaved) !== plotBars || (followingSaved && !chart.timeScale.count) !== placingSaved) rerender();
   }), [chart]);
-  const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
     // for the bars of the view it places among them.
@@ -1295,7 +1313,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const follow = (plotWidth: number) => {
       if (plotWidth === width) return;
       width = plotWidth;
-      if (placement.current.target) restoreView(chart, placement.current.target);
+      if (!chart.viewportLocked && placement.current.target) restoreView(chart, placement.current.target);
     };
     const offWidth = chart.on('width', follow);
     // The first layout may come before this listener.
@@ -1313,14 +1331,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       pendingViewSave.current?.();
     };
   }, [chart]);
-  const fixed = useMemo(() => range ? staticViewport(range, bars) : null, [range, bars]);
+  const fixed = useMemo(() => range ? staticViewport(range, bars, grouped ? pilotTimeframe : undefined, cryptoPair) : null,
+    [range, bars, grouped, pilotTimeframe, cryptoPair]);
   const historicalStatic = typeof fixed?.to === 'number' && fixed.to < bars.length - 1;
   const metricSymbol = history.atHead && !historicalStatic ? symbol : null;
   const emptyRange = !!range && !history.loading && !history.error && bars.length > 0 && !fixed;
-  useEffect(() => {
-    if (chart) chart.viewportLocked = !!settings.staticMode;
-  }, [chart, settings.staticMode]);
-  useEffect(() => { chart?.setFixedViewport(fixed); }, [chart, fixed]);
+  useLayoutEffect(() => {
+    if (!chart) return;
+    chart.viewportLocked = !!settings.staticMode;
+    const margin = settings.staticRightMargin;
+    if (fixed) chart.setFixedViewport({ ...fixed, margin });
+    else if (settings.staticMode && !range && margin !== undefined && bars.length) {
+      const current = chart.timeScale.visibleDataRange();
+      chart.setFixedViewport(current.from <= current.to ? { ...current, margin } : null);
+    } else chart.setFixedViewport(null);
+  }, [chart, fixed, range, bars, settings.staticMode, settings.staticRightMargin]);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;

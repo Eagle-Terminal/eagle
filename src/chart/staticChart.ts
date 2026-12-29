@@ -1,3 +1,6 @@
+import { timeframeStart } from './barAggregation.ts';
+import type { Timeframe } from './timeframes.ts';
+
 export type StaticRange =
   | { kind: 'fill'; barWidth: number; gap: number }
   | { kind: 'recent'; years: number; months: number; days: number; custom?: true }
@@ -13,6 +16,8 @@ export const STATIC_PRESETS = [
 
 const DAY = 86400;
 const bounded = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
+export const MAX_STATIC_MARGIN = 100;
+export const validStaticMargin = (value?: number) => value === undefined || bounded(value, 0, MAX_STATIC_MARGIN);
 const dateOnly = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 const dateTime = (date: string) => Date.parse(date + 'T00:00:00Z') / 1000;
 const validDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) &&
@@ -42,12 +47,13 @@ export function defaultStaticDates(bars: readonly { time: number }[]): Extract<S
   return { kind: 'dates', start: dateOnly(Math.max(bars[0]?.time ?? 0, recentStart(last, 0, 6, 0))), end: dateOnly(last) };
 }
 
-export function staticViewport(range: StaticRange, bars: readonly { time: number }[]) {
+export function staticViewport(range: StaticRange, bars: readonly { time: number }[], grouped?: Timeframe, calendar = false) {
   if (range.kind === 'fill') return { spacing: range.barWidth + range.gap };
   const last = bars.at(-1)?.time;
   if (last === undefined) return null;
   const start = range.kind === 'dates' ? dateTime(range.start) : recentStart(last, range.years, range.months, range.days);
   const end = range.kind === 'dates' ? dateTime(range.end) + DAY : Math.floor(last / DAY) * DAY + DAY;
-  const from = bars.findIndex(bar => bar.time >= start && bar.time < end);
+  const first = grouped ? timeframeStart(start, grouped, calendar) : start;
+  const from = bars.findIndex(bar => bar.time >= first && bar.time < end);
   return from < 0 ? null : { from, to: bars.findLastIndex(bar => bar.time < end) };
 }

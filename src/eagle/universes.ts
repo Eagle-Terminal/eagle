@@ -2,7 +2,10 @@ import { CRYPTO_PAIRS, HISTORY_SEARCH } from '../chart/historyUniverse.ts';
 import type { Snapshots } from './extension.ts';
 
 type IndexField = 'sp500' | 'nasdaq100' | 'dowJones' | 'russell2000';
-type Classification = { sector?: string; industry?: string } & Partial<Record<IndexField, 0 | 1>>;
+/** Os quatro níveis do GICS, do mais amplo ao mais estreito. */
+export const CLASSIFICATION_LEVELS = ['sector', 'industryGroup', 'industry', 'subIndustry'] as const;
+export type ClassificationLevel = typeof CLASSIFICATION_LEVELS[number];
+type Classification = Partial<Record<ClassificationLevel, string>> & Partial<Record<IndexField, 0 | 1>>;
 export type UniverseDirectory = Record<string, Classification>;
 export type UniverseSelection = string | readonly string[];
 export type LinkedWatchlist = {

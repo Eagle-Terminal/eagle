@@ -3,7 +3,7 @@ import type { Pane } from '../model.ts'
 import type { Primitive, PrimitiveView } from '../primitives.ts'
 import type { Anchor } from '../types.ts'
 import { Drawing, newDrawingId } from './drawing.ts'
-import { magnetPrice, rectOf, type MagnetMode, type Pt, type Rect } from './geometry.ts'
+import { magnetPrice, rectOf, straighten, type MagnetMode, type Pt, type Rect } from './geometry.ts'
 import { drawShape } from './render.ts'
 import { TOOLS } from './tools.ts'
 import type { DrawingOptions, DrawingSpec, DrawingStyle, ToolId } from './types.ts'
@@ -20,7 +20,8 @@ import type { DrawingOptions, DrawingSpec, DrawingStyle, ToolId } from './types.
  * - Delete apaga sem confirmação; Ctrl+Z/Ctrl+Y desfazem e refazem, numa pilha só com o zoom e o
  *   timeframe (o clone empurra a troca de timeframe com `push`).
  * Desenhado por nós: o limite de 100 passos da pilha, a junção dos passos de zoom em menos de
- * 800 ms, os cursores exatos, e Esc tirando a seleção.
+ * 800 ms, os cursores exatos, Esc tirando a seleção, e o Shift prendendo o segmento a 0°, 45° ou
+ * 90° — ao fechar o desenho e ao arrastar uma das duas pontas depois (`STRAIGHT_TOOLS`).
  */
 export type DrawingEvent =
   | { type: 'create'; drawing: Drawing }
@@ -51,6 +52,11 @@ type Drag =
   | { kind: 'move'; items: { d: Primitive; start: Anchor[] }[]; x: number; y: number; moved: boolean; duplicate: boolean; toggle: Primitive | null }
   | { kind: 'handle'; d: Primitive; k: number; before: DrawingSpec | null; moved: boolean }
   | { kind: 'area'; x0: number; y0: number; x1: number; y1: number }
+
+/** Onde o Shift prende o segmento a 0°, 45° ou 90°: as de duas pontas e a base dos canais. */
+const STRAIGHT_TOOLS = new Set<ToolId>([
+  'trendline', 'extendedLine', 'ray', 'infoLine', 'arrow', 'measure', 'parallelChannel', 'fibChannel', 'flatTopBottom',
+])
 
 const MAX_UNDO = 100
 const VIEW_MERGE_MS = 800
@@ -394,6 +400,30 @@ export class DrawingController {
     return { time: view.indexToTime(i), price: snap ?? view.yToPrice(y) }
   }
 
+  /**
+   * Ponto preso a 0°, 45° ou 90° em relação a `from`, com o x na barra como em `anchorAt`. O ímã
+   * fica de fora: arredondar o preço na máxima ou na mínima da barra entortaria a reta.
+   */
+  private straightAnchor(x: number, y: number, from: Anchor): Anchor {
+    const view = this.view()!
+    const onBar = (px: number) => view.timeToX(view.indexToTime(view.xToIndex(px)))
+    const a = { x: view.timeToX(from.time), y: view.priceToY(from.price) }
+    const p = straighten(a, { x: onBar(x), y })
+    return {
+      time: p.x === a.x ? from.time : view.indexToTime(view.xToIndex(p.x)),
+      price: p.y === a.y ? from.price : view.yToPrice(p.y),
+    }
+  }
+
+  /** Ponto da criação: com o Shift, a segunda ponta sai reta a partir da primeira. */
+  private createPoint(x: number, y: number, mods: Mods): Anchor {
+    const d = this.creating!
+    const from = d.anchors[this.placed - 1]
+    return mods.shift && this.placed === 1 && from && STRAIGHT_TOOLS.has(d.type)
+      ? this.straightAnchor(x, y, from)
+      : this.anchorAt(x, y, mods.ctrl)
+  }
+
   private startCreate(x: number, y: number, mods: Mods): void {
     const tool = this.tool!
     const p = this.anchorAt(x, y, mods.ctrl)
@@ -408,7 +438,7 @@ export class DrawingController {
 
   private placePoint(x: number, y: number, mods: Mods): void {
     const d = this.creating!
-    d.anchors[this.placed] = this.anchorAt(x, y, mods.ctrl)
+    d.anchors[this.placed] = this.createPoint(x, y, mods)
     this.placed++
     if (this.placed >= TOOLS[d.type].clicks) return this.finishCreate(d)
     d.anchors.push({ ...d.anchors[this.placed - 1] })
@@ -527,7 +557,7 @@ export class DrawingController {
       this.chart.invalidate('drawings')
     }
     if (this.creating) {
-      this.creating.anchors[this.placed] = this.anchorAt(x, y, mods.ctrl)
+      this.creating.anchors[this.placed] = this.createPoint(x, y, mods)
       this.chart.invalidate('drawings')
     }
     const drag = this.drag
@@ -540,7 +570,10 @@ export class DrawingController {
     }
     if (drag.kind === 'handle') {
       if (!drag.moved && drag.d instanceof Drawing) drag.before = drag.d.toSpec()
-      const p = this.anchorAt(x, y, mods.ctrl)
+      // a ponta oposta do segmento é a referência do Shift; as outras alças não têm uma
+      const from = mods.shift && drag.k <= 1 && drag.d instanceof Drawing && STRAIGHT_TOOLS.has(drag.d.type)
+        ? drag.d.anchors[1 - drag.k] : undefined
+      const p = from ? this.straightAnchor(x, y, from) : this.anchorAt(x, y, mods.ctrl)
       drag.d.moveHandle(drag.k, view.timeToX(p.time), view.priceToY(p.price), view)
       drag.moved = true
       this.chart.invalidate('drawings')
