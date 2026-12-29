@@ -1343,8 +1343,11 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const margin = settings.staticRightMargin;
     if (fixed) chart.setFixedViewport({ ...fixed, margin });
     else if (settings.staticMode && !range && margin !== undefined && bars.length) {
-      const current = chart.timeScale.visibleDataRange();
-      chart.setFixedViewport(current.from <= current.to ? { ...current, margin } : null);
+      const ts = chart.timeScale;
+      const visible = ts.viewportRange();
+      const from = Math.max(0, visible.from);
+      const to = Math.min(ts.count - 1, visible.to);
+      chart.setFixedViewport(from <= to ? { from, to, margin } : null);
     } else chart.setFixedViewport(null);
     if (leavingStatic && chart.timeScale.lastCenterVisible()) {
       chart.setRightMargin(chart.timeScale.options.rightOffset);

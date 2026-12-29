@@ -100,6 +100,11 @@ export class TimeScale {
   /** Índices com alguma parte na tela (inclui as barras vazias à direita). */
   visibleRange(): IndexRange {
     if (this.fixed && 'from' in this.fixed) return { from: this.fixed.from, to: this.fixed.to }
+    return this.viewportRange()
+  }
+
+  /** Current coordinates, including a new placement before the previous fixed range is replaced. */
+  viewportRange(): IndexRange {
     return { from: Math.floor(this.xToIndex(0) + 0.5), to: Math.ceil(this.xToIndex(this.width) - 0.5) }
   }
 
