@@ -47,7 +47,7 @@ import { meter } from '../eagleTimings.ts';
 import { useChartWants } from './symbolPrefetch.ts';
 import { retryLiveSession } from './liveSession.ts';
 import { useOpeningDeadline } from './openingSession.ts';
-import { intradayBase, intradayMinutes, sameBar } from './intraday.ts';
+import { intradayBase, intradayMinutes, sameBar, STATIC_INTRADAY_TIMEFRAMES } from './intraday.ts';
 import type { IntradayTimeframe, SessionMode } from './intraday.ts';
 import { HISTORY_SWITCH_BARS, anchorView, barsAfter, captureView, carryView, followingNow, indicatorWarmup, keepAnchor, leaveFraming, openingView, placeFraming,
   placeView, restoreView, switchPlacement, switchRequest, untouchedFraming, viewNeed } from './chartView.ts';
@@ -888,7 +888,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const pilotSymbol = historySymbolFor(symbol);
   // Every symbol has the daily timeframes, grouped from its daily bars, and the intraday ones, grouped by session from
   // its 1m, 5m or 30m bars.
-  const symbolTimeframes = historyTimeframesFor(pilotSymbol);
+  const range = settings.staticMode ? settings.staticRange : undefined;
+  const symbolTimeframes = historyTimeframesFor(pilotSymbol,
+    settings.staticMode || STATIC_INTRADAY_TIMEFRAMES.some(id => id === settings.timeframe));
   const pilotTimeframe = symbolTimeframes.find(item => item === settings.timeframe);
   // The stored series the chart reads: 1D for every daily timeframe, an intraday base for the others.
   const pilotInterval = pilotTimeframe && historyIntervalOf(pilotTimeframe);
@@ -944,7 +946,9 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const reopened = stored && !fromThisPage ? openingView(stored, margin) : stored;
     let target: PlacedView | null = null;
     let switchTo: SwitchRequest | undefined;
-    if (opening || fromTemplate || sharedViewChanged) target = fromTemplate ?? (sharedViewChanged ? stored : null) ?? reopened ?? null;
+    // An explicit static range owns the destination, even when switching from a historical window.
+    if (range) target = null;
+    else if (opening || fromTemplate || sharedViewChanged) target = fromTemplate ?? (sharedViewChanged ? stored : null) ?? reopened ?? null;
     else if (pilotTimeframe) {
       // A switch in the same tab (the 300-bar rule): the zoom, where the chart was and the space after the newest bar,
       // all from the screen, also on an interval with a saved view.
@@ -1026,7 +1030,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     if (!sized) return;
     if (plotCapacity(chart, followingSaved) !== plotBars || (followingSaved && !chart.timeScale.count) !== placingSaved) rerender();
   }), [chart]);
-  const range = settings.staticMode ? settings.staticRange : undefined;
   const need = useMemo(() => {
     // A switch out of an older stretch first asks for the destination's 300 newest bars (the rule counts them), then
     // for the bars of the view it places among them.
@@ -1295,7 +1298,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const follow = (plotWidth: number) => {
       if (plotWidth === width) return;
       width = plotWidth;
-      if (placement.current.target) restoreView(chart, placement.current.target);
+      if (!chart.viewportLocked && placement.current.target) restoreView(chart, placement.current.target);
     };
     const offWidth = chart.on('width', follow);
     // The first layout may come before this listener.
@@ -1313,14 +1316,21 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       pendingViewSave.current?.();
     };
   }, [chart]);
-  const fixed = useMemo(() => range ? staticViewport(range, bars) : null, [range, bars]);
+  const fixed = useMemo(() => range ? staticViewport(range, bars, grouped ? pilotTimeframe : undefined, cryptoPair) : null,
+    [range, bars, grouped, pilotTimeframe, cryptoPair]);
   const historicalStatic = typeof fixed?.to === 'number' && fixed.to < bars.length - 1;
   const metricSymbol = history.atHead && !historicalStatic ? symbol : null;
   const emptyRange = !!range && !history.loading && !history.error && bars.length > 0 && !fixed;
-  useEffect(() => {
-    if (chart) chart.viewportLocked = !!settings.staticMode;
-  }, [chart, settings.staticMode]);
-  useEffect(() => { chart?.setFixedViewport(fixed); }, [chart, fixed]);
+  useLayoutEffect(() => {
+    if (!chart) return;
+    chart.viewportLocked = !!settings.staticMode;
+    const margin = settings.staticRightMargin;
+    if (fixed) chart.setFixedViewport({ ...fixed, margin });
+    else if (settings.staticMode && !range && margin !== undefined && bars.length) {
+      const current = chart.timeScale.visibleDataRange();
+      chart.setFixedViewport(current.from <= current.to ? { ...current, margin } : null);
+    } else chart.setFixedViewport(null);
+  }, [chart, fixed, range, bars, settings.staticMode, settings.staticRightMargin]);
   useEffect(() => { setRangeSelection(undefined); }, [bars]);
   useEffect(() => {
     if (!chart || !rangeSelection) return;
