@@ -1,6 +1,7 @@
 import { isIntraday } from './timeframes.ts';
 import { lazy, Suspense, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
+import { ColorField } from './ColorPicker.tsx';
 import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newBuilderIndicator, newIndicator, studyIntervals } from './chartSettings.ts';
 import type { Indicator, IndicatorDefaults, IndicatorOutput, Timeframe } from './chartSettings.ts';
 import { hasIntervalInUnit, resolveIndicatorVisibility, visibilityLimits, visibilityUnits } from './indicatorVisibility.ts';
@@ -38,7 +39,7 @@ export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, o
   const [showDefaults, setShowDefaults] = useState(false);
   const { kind, id, builder } = indicator;
   const authored = builderResult?.output?.lines[0]?.options;
-  const color = builder?.overrideColor ? indicator.color : authored?.color?.slice(0, 7) ?? indicator.color;
+  const color = builder?.overrideColor ? indicator.color : authored?.color ?? indicator.color;
   const width = builder?.overrideWidth ? indicator.width : authored?.lineWidth ?? indicator.width;
   const study = technicalDefinition(kind);
   const output = indicator.outputs ?? {};
@@ -116,7 +117,7 @@ export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, o
       </>}
       {tab === 'Style' && <>
         {hasColor && <label className="chart-field">{colorLabel}
-          <input type="color" value={color} onChange={event => change({ color: event.target.value,
+          <ColorField label={colorLabel} value={color} change={color => change({ color,
             ...(kind === 'volume' && { colorByBar: false }),
             ...(builder && { builder: { ...builder, overrideColor: true } }) })} />
         </label>}

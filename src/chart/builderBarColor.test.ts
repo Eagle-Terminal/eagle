@@ -3,6 +3,7 @@ import { it } from 'node:test';
 import { builderPinePlan } from './builderPinePlan.ts';
 import { runBuilderPine } from './builderPineRuntime.ts';
 import { paintPriceBars } from './priceSeries.ts';
+import { visibleBuilderResults } from './builderPine.ts';
 
 const bars = Array.from({ length: 600 }, (_, i) => ({
   time: 1704067200 + i * 86400, open: 100, close: i % 2 ? 99 : 101, high: 102, low: 98, volume: 1000,
@@ -39,10 +40,33 @@ it('respects offset, show_last and hidden colors', () => {
 
 it('preserves the original data when combining and removing indicators', () => {
   const prices = [{ ...bars[0], color: '#123456' }, bars[1], bars[2]];
-  const colors = [['#abcdef', '#abcdef'], [undefined, '#ff0000']];
-  assert.deepEqual(paintPriceBars(prices, colors).map(item => item.color), ['#abcdef', '#ff0000', undefined]);
+  const layers = [{ colors: ['#abcdef', '#abcdef'] }, { colors: [undefined, '#ff0000'], previewOriginal: true }];
+  const painted = paintPriceBars(prices, layers);
+  assert.deepEqual(painted.map(item => item.color), ['#abcdef', '#ff0000', undefined]);
+  assert.deepEqual(painted.map(item => 'close' in item && item.hoverColor), [undefined, null, undefined]);
   assert.deepEqual(paintPriceBars(prices, []), prices);
   assert.equal(prices[0].color, '#123456');
+});
+
+it('allows the palette to restore full opacity on a translucent color input', () => {
+  const source = 'indicator("Color")\nink = input.color(#00ff0080, "Candles")\nbarcolor(ink)';
+  assert.equal(builderPinePlan(source, { 'ink.color': '#43A047' }).inputs[0].value, '#43A047');
+});
+
+it('keeps candle colors and the reversal line aligned by time during a history refresh', () => {
+  const study = { id: 'linda', source: 'indicator("Linda", overlay=true)\nbarcolor(close > open ? #00FF00 : #FF6347)\nplot(close)' };
+  const batch = { studies: [study], bars: bars.slice(10, 40), daily: bars, symbol: 'BTCUSD', timeframe: '1D' as const,
+    utc: true, extended: false };
+  const result = runBuilderPine({ ...batch, ...study });
+  if ('error' in result) throw Error(result.error);
+  const snapshot = { batch, results: new Map([[study.id, { ...result, output: { ...result.output, readout: () => [] } }]]) };
+  const updated = { ...batch, bars: bars.slice(8, 39) };
+  const pending = visibleBuilderResults(snapshot, updated).get(study.id)?.output;
+  assert.deepEqual(pending?.barColors?.slice(0, 4), [undefined, undefined, '#00FF00', '#FF6347']);
+  assert.deepEqual(pending?.lines[0].data.slice(0, 4).map(point => point.value), [NaN, NaN, 101, 99]);
+  assert.equal(visibleBuilderResults(snapshot, { ...updated, symbol: 'AAPL' }).size, 0);
+  assert.equal(visibleBuilderResults(snapshot, { ...updated, bars: bars.slice(40) }).size, 0);
+  assert.equal(visibleBuilderResults(snapshot, { ...updated, studies: [] }).size, 0);
 });
 
 it('rejects invalid colors, unknown options and local calls', () => {

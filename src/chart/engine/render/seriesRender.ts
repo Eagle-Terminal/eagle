@@ -14,6 +14,7 @@ export interface Frame {
   to: number
   /** Primeira barra com centro na janela, mesmo num redesenho parcial. */
   visibleFrom?: number
+  hoveredBar?: number
   spacing: number
   /** x do centro da barra, em px CSS */
   x: (i: number) => number
@@ -105,6 +106,10 @@ function byColor(f: Frame, s: Series, color: (d: OhlcDatum, i: number) => string
   return groups
 }
 
+function barColor(f: Frame, d: OhlcDatum, i: number): string | undefined {
+  return i === f.hoveredBar && d.hoverColor !== undefined ? d.hoverColor ?? undefined : d.color
+}
+
 function drawBars(f: Frame, s: Series): void {
   const { ctx, dpr } = f
   const { upColor, downColor } = s.options
@@ -121,7 +126,7 @@ function drawBars(f: Frame, s: Series): void {
     thick = Math.max(1, D(classicHlcGeometry(f.spacing).thickness * factor, dpr))
     tick = Math.max(1, Math.floor(f.spacing * 0.4 * dpr))
   }
-  const groups = byColor(f, s, (d, i) => d.color ?? (up(s, d, i) ? upColor : downColor))
+  const groups = byColor(f, s, (d, i) => barColor(f, d, i) ?? (up(s, d, i) ? upColor : downColor))
   for (const [color, idx] of groups) rects(ctx, color, false, (rect) => {
     for (const i of idx) {
       const d = s.data[i] as OhlcDatum
@@ -169,7 +174,7 @@ function drawCandles(f: Frame, s: Series): void {
     const color = (d: OhlcDatum, i: number) => {
       const rising = up(s, d, i)
       const base = rising ? upColor : downColor
-      return d.color ?? (part === 'body' ? base : s.options[`${part}${rising ? 'Up' : 'Down'}Color`] ?? base)
+      return barColor(f, d, i) ?? (part === 'body' ? base : s.options[`${part}${rising ? 'Up' : 'Down'}Color`] ?? base)
     }
     for (const [c, idx] of byColor(f, s, color)) rects(ctx, c, false, (rect) => {
       for (const i of idx) {

@@ -55,6 +55,23 @@ const candles = (count: number, color?: string): OhlcDatum[] => Array.from({ len
 }) as OhlcDatum[];
 
 describe('the drawing of the series', () => {
+  it('reveals only the hovered candle, including its original wick and border, without changing its data', () => {
+    const data = [0, 1, 2].map(() => ({ open: 90, high: 120, low: 80, close: 110, color: '#00ff00', hoverColor: null }));
+    const series = seriesOf('candlestick', data, { upColor: '#112233', wickUpColor: '#334455', borderUpColor: '#556677' });
+    const { ctx, painted } = pixels();
+    const f = frame(ctx, data.length, 20, 1);
+    drawSeries({ ...f, hoveredBar: 1 }, series);
+    const at = (index: number, price: number) => painted.get(`${Math.round(f.x(index))},${Math.round(f.y(price))}`)?.at(-1);
+    assert.equal(at(0, 100), '#00ff00');
+    assert.equal(at(1, 100), '#112233');
+    assert.equal(at(1, 115), '#334455');
+    assert.equal(at(1, 110), '#556677');
+    assert.equal(at(2, 100), '#00ff00');
+    drawSeries(f, series);
+    assert.equal(at(1, 100), '#00ff00');
+    assert.equal(series.data[1].color, '#00ff00');
+  });
+
   it('never lays a translucent colour twice on a pixel, whatever overlaps', () => {
     for (const color of ['#ff000080', '#f008', 'rgba(1, 2, 3, 0.5)', 'rgb(1, 2, 3, 0.5)', 'rgb(1 2 3 / 50%)', 'transparent']) {
       for (const type of ['candlestick', 'hollowCandles', 'ohlc', 'hlc', 'classicHlc'] as const) for (const spacing of [0.4, 1.3, 3, 9]) {

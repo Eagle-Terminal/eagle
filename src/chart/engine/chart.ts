@@ -123,6 +123,7 @@ export class Chart implements Host {
   private signature = ''
   /** linha com hoverHighlight sob o cursor no último quadro (desenhada 1 px mais grossa) */
   private highlighted: Series | null = null
+  private hoveredBar?: number
   private fontsReady = false
   private intraday = false
   private timeLanguage: { displayTime?: (time: number) => number; clock24?: boolean } = {}
@@ -910,9 +911,36 @@ export class Chart implements Host {
   /** O destaque é desenhado no lugar da linha (atrás ou na frente das velas): entrar ou sair de uma refaz as séries. */
   private highlight(): boolean {
     const hovered = this.hoveredSeries()?.series ?? null
-    if (hovered === this.highlighted) return false
+    const bar = this.hoveredPriceBar()
+    if (hovered === this.highlighted && bar === this.hoveredBar) return false
     this.highlighted = hovered
+    this.hoveredBar = bar
     return true
+  }
+
+  /** Só o cursor local sobre a vela pintada revela a cor original. */
+  private hoveredPriceBar(): number | undefined {
+    const c = this.cross
+    const ts = this.timeScale
+    if (!c || this.crossEcho || c.x < 0 || c.x > this.plotWidth || ts.spacing * this.dpr < 1) return
+    const pane = this.panes.find(p => c.y >= p.top && c.y < p.top + p.height)
+    if (!pane) return
+    const index = ts.nearestIndex(c.x)
+    const dx = Math.abs(c.x - ts.indexToX(index))
+    for (const series of pane.series) {
+      const bar = series.data[index]
+      if (!series.options.visible || !series.isOhlc || !bar || !('close' in bar) || bar.hoverColor === undefined) continue
+      const y = this.seriesY(pane, series)
+      if (!y || dx > Math.max(0.5, ts.spacing * 0.4)) continue
+      const high = y(bar.high), low = y(bar.low)
+      if (c.y < Math.min(high, low) || c.y > Math.max(high, low)) continue
+      if (series.type === 'candlestick' || series.type === 'hollowCandles') {
+        const open = y(bar.open), close = y(bar.close)
+        const body = c.y >= Math.min(open, close) && c.y <= Math.max(open, close)
+        if (!body && dx > 0.5) continue
+      }
+      return index
+    }
   }
 
   private frame(ctx: CanvasRenderingContext2D, p: Pane, from: number, to: number): Frame {
@@ -1059,6 +1087,7 @@ export class Chart implements Host {
         drawFill(projected ? { ...all, to: logicalTo } : all, fill)
       }
       const f = this.frame(dev, p, from, vr.to)
+      f.hoveredBar = this.hoveredBar
       drawPriceBoxes(f, p.priceBoxes)
       drawSegments(f, p.segments)
       for (const s of [...p.series.filter((x) => x.options.behindPrice), ...p.series.filter((x) => !x.options.behindPrice)]) {
