@@ -85,7 +85,7 @@ export function ApiMonitor({samples, now, refreshing, reload, failed}: {
         <summary><List/>Legenda</summary>
         <div><strong>Como ler os sinais</strong>
           <p>Atualização a cada 15 s · Horários em UTC · Sinais dos painéis agrupados a cada 30 s.</p>
-          <p>A API mostra a última resposta medida pelo Eagle. A bolinha indica se o painel recebeu dados utilizáveis. Os dois sinais são independentes.</p>
+          <p>O verde da API exige confirmação recente da fonte. A bolinha mostra a última entrega registrada para esse tipo de painel em todo o Eagle.</p>
           <span><Dot state="ok"/>Operacional</span>
           <span><Dot state="expected"/>Atraso previsto e confirmado no painel</span>
           <span><Dot state="partial"/>Parcial</span>

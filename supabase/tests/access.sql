@@ -73,6 +73,13 @@ select pg_temp.login('1');
 select pg_temp.check_ok(jsonb_array_length(iam.monitor_read())=1
   and iam.monitor_read()#>>'{0,state}'='error' and iam.monitor_read()#>'{0,success}' is not null
   and iam.monitor_read()#>'{0,failure}' is not null,'owner sees last signal and transitions');
+select pg_temp.check_ok(iam.monitor_record('[{"source":"stocks","panel":"chart","origin":"panel","state":"ok","ageMs":60000}]')
+  ,'a delayed tab can submit an older batch');
+select pg_temp.check_ok(iam.monitor_read()#>>'{0,state}'='error','the older success cannot replace the failure');
+select pg_temp.check_ok(iam.monitor_record('[{"source":"stocks","panel":"chart","origin":"panel","state":"ok","ageMs":0,"failureAgeMs":1000}]')
+  ,'a recovery and its incident can share one delivery');
+select pg_temp.check_ok(iam.monitor_read()#>>'{0,state}'='ok' and iam.monitor_read()#>'{0,failure}' is not null,
+  'recovery does not erase the incident');
 select pg_temp.login('2');
 select pg_temp.expect_error('select iam.command(''{"action":"listAccounts"}'')','42501');
 do $$

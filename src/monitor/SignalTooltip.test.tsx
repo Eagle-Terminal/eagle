@@ -74,7 +74,7 @@ test('keyboard and click show one accessible card without expanding, fetching or
 
 test('no signal, an expired delivery and an active delivery are distinguishable with the current API',async ()=>{
   const {container}=await view(route,{...chart,ms:undefined,delivery:undefined},
-    {...chart,observed:now-660000,panel:'watchlist'});
+    {...chart,observed:now-19*60000,panel:'watchlist'});
   const row=stockRow(container);
   const [active,expired,missing]=row.querySelectorAll<HTMLButtonElement>('.linkTag');
   assert.ok(missing.querySelector('.noSignal'));
@@ -82,7 +82,7 @@ test('no signal, an expired delivery and an active delivery are distinguishable 
   await click(missing);
   assert.match(tip()!.textContent!,/Sem registro.*Nenhum sinal/);
   await click(expired);
-  assert.match(tip()!.textContent!,/Sem confirmação.*Há 11 min.*Último estadoOperacional.*expirou após 10 min/);
+  assert.match(tip()!.textContent!,/Sem confirmação.*Há 19 min.*Último estadoOperacional.*expirou após 18 min/);
   assert.doesNotMatch(tip()!.textContent!,/Armazém|Completa|Atraso previsto/);
   await click(active);
   assert.match(tip()!.textContent!,/Operacional.*Último sinal/);
@@ -118,6 +118,13 @@ test('the card follows the panel in Eagle layout coordinates at every dashboard 
     assert.ok(Math.abs(parseFloat(card.style.top)-130)<0.01);
     await key(button,'Escape');
   }
+});
+
+test('a provider card separates a degraded route from a measured cooldown',async()=>{
+  const {container}=await view({...route,origin:'unknown',state:'stale',
+    direct:{automatic:true,observed:now-1000,state:'error',http:429,retryAt:now+600000}});
+  await click(stockRow(container).querySelector('.sourceHealth'));
+  assert.match(tip()!.textContent!,/HTTP 429.*Última rotaRota do Eagle · Atrasada.*Nova tentativa a partir de.*15:10/);
 });
 
 test('a provider card retains individual research statuses and HTTP failures',async()=>{

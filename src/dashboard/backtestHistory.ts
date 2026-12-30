@@ -1,5 +1,5 @@
 import { accessSession, eagleFetch } from '../eagleFetch.ts';
-import { delivered } from '../monitor/delivery.ts';
+import { deliveryGroup } from '../monitor/delivery.ts';
 import { historySymbolFor, isCryptoSymbol } from '../chart/historyUniverse.ts';
 import { MAX_PERIOD } from '../builder/script.ts';
 import type { Bar } from '../builder/series.ts';
@@ -93,13 +93,14 @@ export async function runBacktest(strategy: Strategy, symbols: readonly string[]
   const trades: BacktestTrade[] = [];
   const failures: string[] = [];
   const done: string[] = [];
+  const report = deliveryGroup('strategy-results');
   for (const symbol of symbols) {
     const bars = await fetchDailyBars(symbol, strategy.window, signal);
     // Uma lista deve pertencer a uma só sessão. Recusa de acesso não é falha do provedor.
     if (signal?.aborted || bars === CANCELLED) return CANCELLED;
     if (session !== accessSession() || bars === NO_ACCESS) return NO_ACCESS;
-    delivered(isCryptoSymbol(historySymbolFor(symbol)) ? 'crypto' : 'stocks',
-      'strategy-results', typeof bars === 'string' ? 'error' : bars.length ? 'ok' : 'partial');
+    report(isCryptoSymbol(historySymbolFor(symbol)) ? 'crypto' : 'stocks',
+      typeof bars === 'string' ? 'error' : bars.length ? 'ok' : 'partial');
     if (typeof bars === 'string') { failures.push(bars); continue; }
     const result = runStrategyOn(strategy, symbol, bars, from);
     if (typeof result === 'string') { failures.push(symbol + ': ' + result); continue; }

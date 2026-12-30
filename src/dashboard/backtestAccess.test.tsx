@@ -63,6 +63,13 @@ test('authenticated history uses chart symbols and reports stock and crypto sepa
   ]);
 });
 
+test('a later successful instrument does not hide a failure in the same backtest',async()=>{
+  answer=()=>calls.length===1 ? new Response(null,{status:503}) : Response.json({bars});
+  await runBacktest(strategy,['AAPL','MSFT']);
+  flush();
+  assert.deepEqual(events,[{source:'stocks',panel:'strategy-results',state:'partial'}]);
+});
+
 test('an actual history failure still reaches the API monitor', async () => {
   answer = () => new Response(null, { status: 503 });
   assert.match(String(await runBacktest(strategy, ['AAPL'])), /history service is unavailable/);

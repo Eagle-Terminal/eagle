@@ -1,5 +1,5 @@
 import { metricSources } from './metricSources.ts';
-import { delivered, observing } from '../monitor/delivery.ts';
+import { delivered, deliveryGroup, observing } from '../monitor/delivery.ts';
 import { type SourceId, type Health } from '../monitor/catalog.ts';
 import { eagleFetch } from '../eagleFetch.ts';
 import { metricHistoryHead, useChartHistory } from '../chart/historyPilot.ts';
@@ -279,8 +279,10 @@ export function useMetricSnapshots(symbols: readonly string[], detailed: boolean
   }, [key, list, detailed, projected, needsSpy, latest, spy.error]);
   useEffect(() => {
     if (!panel || !observing() || state?.key !== key || state.latest !== latest) return;
-    for (const snapshot of Object.values(state.snapshots)) {
-      if (snapshot.delivery) reportEvidence(panel, snapshot.delivery);
+    const report = deliveryGroup(panel);
+    for (const {delivery} of Object.values(state.snapshots)) {
+      if (!delivery) continue;
+      for (const source of Object.keys(delivery) as SourceId[]) report(source,delivery[source]!);
     }
   }, [panel, state, key, latest]);
   return useMemo(() => state?.key === key && state.latest === latest ? state.snapshots : {}, [state, key, latest]);

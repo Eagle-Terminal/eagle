@@ -98,7 +98,7 @@ function Times({sample,now}:{sample:Sample;now:number}) {
     {sample.ms != null && <><dt>Tempo de resposta</dt><dd>{sample.ms} ms</dd></>}
     <dt>Último sinal</dt><dd>{age(sample.observed,now)}</dd>
     {sample.success && sample.success !== sample.observed ? <><dt>Último sucesso</dt><dd>{stamp(sample.success)} UTC</dd></> : null}
-    {sample.failure && sample.failure !== sample.observed ? <><dt>Última falha</dt><dd>{stamp(sample.failure)} UTC
+    {sample.failure && (sample.failure !== sample.observed || sample.state !== 'error') ? <><dt>Última falha</dt><dd>{stamp(sample.failure)} UTC
       {sample.failureCode ? ' · HTTP '+sample.failureCode : ''}</dd></> : null}
   </>;
 }
@@ -162,6 +162,8 @@ export function ProviderSignal({item,now}:{item:MonitorRow['item'];now:number}) 
         </div>) : item.sample && <>
           <dt>Verificação</dt><dd>{item.method}</dd>
           {item.sample.http && <><dt>Resposta</dt><dd>HTTP {item.sample.http}</dd></>}
+          {item.routeNote && <><dt>Última rota</dt><dd>{item.routeNote}</dd></>}
+          {item.retryAt && <><dt>Nova tentativa a partir de</dt><dd>{stamp(item.retryAt)} UTC</dd></>}
           <Times sample={item.sample} now={now}/>
         </>}
       </dl>

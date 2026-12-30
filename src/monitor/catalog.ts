@@ -24,6 +24,16 @@ export const sourceIds = Object.keys(catalog) as SourceId[];
 export const order = ['error', 'stale', 'partial', 'unknown', 'ok'] as const;
 export type Health = typeof order[number];
 export type Delivery = { source: SourceId; panel: string; state: Health };
+// Two normal flush cycles and a margin for a slow or suspended tab.
+export const MAX_DELIVERY_AGE_MS = 90_000;
+// Includes textual metrics such as stage analysis, and zero prices/volumes.
+export function usableQuoteValue(value:unknown) {
+  return Number.isFinite(value) || typeof value==='string' && value.length<=256 && !!value.trim();
+}
+export function completeQuotes(row:Record<string,unknown>) {
+  const values = Object.values(row);
+  return values.length>0 && values.every(usableQuoteValue);
+}
 // Internal provider observations have independent leases. Browser deliveries still use fmpResearch.
 export const researchSources = {earnings:'fmpEarnings', economic:'fmpEconomic', ratings:'fmpRatings'} as const;
 export type ResearchSource = typeof researchSources[keyof typeof researchSources];
@@ -32,7 +42,7 @@ export type Sample = Omit<Delivery,'source'> & {
   source: SourceId | ResearchSource;
   observed: number; dataAt?: number; http?: number; ms?: number; origin?: 'cache'|'unknown'|'upstream'|'panel';
   success?: number; failure?: number; failureCode?: number;
-  direct?: Omit<Sample, 'direct'|'source'|'panel'|'origin'> & {automatic:boolean};
+  direct?: Omit<Sample, 'direct'|'source'|'panel'|'origin'> & {automatic:boolean; retryAt?:number};
 };
 export function validPair(source: string, panel: string) {
   return Object.hasOwn(catalog,source) && (catalog[source as SourceId][2] as readonly string[]).includes(panel);

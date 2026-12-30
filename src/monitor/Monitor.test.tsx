@@ -6,7 +6,7 @@ import {AccessActor} from '../access/actor.ts';
 import {Monitor} from './Monitor.tsx';
 import {ApiMonitor} from './ApiMonitor.tsx';
 import {sourceIds, type Delivery, type Sample} from './catalog.ts';
-import {createQueue, storageState} from './delivery.ts';
+import {createQueue, delivered, observeDeliveries, storageState} from './delivery.ts';
 import {stateOf, liveRows, splitLinks} from './status.ts';
 
 afterEach(cleanup);
@@ -84,19 +84,135 @@ test('silence, cache and API failures cannot produce a green provider by default
   assert.ok(splitLinks(row.links,false,'season').visible[0].name.includes('Season'));
 });
 
-test('queue is limited to declared pairs and retains the worst state per batch', async () => {
+test('an unverified success cannot replace an expired direct check or clear an active backoff',()=>{
+  const observed=now-9*60000;
+  const direct={automatic:true,observed,http:429,state:'error' as const};
+  const read=(partial:Partial<Sample>)=>liveRows([{source:'crypto',panel:'',observed:now,state:'ok',origin:'unknown',...partial}],now)
+    .find(r=>r.id==='crypto')!.item;
+  assert.equal(read({}).state,'unknown');
+  assert.equal(read({direct}).state,'unknown');
+  assert.equal(read({direct,origin:'cache'}).state,'partial');
+  assert.equal(read({direct,origin:'upstream',observed:observed-1000}).state,'unknown');
+  const waiting=read({direct:{...direct,retryAt:now+360000}});
+  assert.equal(waiting.state,'error');
+  assert.match(waiting.evidence,/429.*Nova tentativa/);
+  assert.equal(read({direct:{...direct,retryAt:now-1}}).state,'unknown');
+  assert.equal(read({direct:{...direct,state:'ok',http:200,observed:now-1000},origin:'cache',state:'stale'}).routeNote,'Cache · Atrasada');
+  const healthy={...direct,state:'ok' as const,http:200,observed:now-1000};
+  assert.equal(read({direct:healthy,state:'stale'}).state,'partial');
+  assert.equal(read({direct:healthy,state:'partial'}).state,'partial');
+  assert.equal(read({direct:healthy,state:'stale',observed:now-2000}).state,'ok');
+  assert.equal(read({direct:healthy,state:'ok',origin:'cache'}).state,'ok');
+});
+
+test('a stock probe cannot turn green again across the close or after the probe expires',()=>{
+  const at=(time:string)=>Date.parse('2026-12-28T'+time+':00Z');
+  const read=(observed:number,time:string)=>liveRows([{source:'stocks',panel:'',observed,state:'ok',origin:'upstream',
+    direct:{automatic:true,observed,state:'ok'}}],at(time))[0].item.state;
+  assert.equal(read(at('20:40'),'20:59'),'unknown');
+  assert.equal(read(at('20:40'),'21:01'),'unknown');
+  assert.equal(read(at('21:02'),'21:58'),'ok');
+  assert.equal(read(at('14:10'),'14:31'),'unknown');
+});
+
+test('queue is limited to declared pairs and retains a recovery and the preceding error', async () => {
   const batches:Delivery[][] = [];
-  const queue = createQueue(async batch=>{batches.push(batch);return true;});
+  const timing:unknown[]=[];
+  let at=1000;
+  const queue = createQueue(async (batch,times)=>{
+    batches.push(batch);
+    timing.push(...times);
+    return true;
+  },()=>at);
   queue.record('stocks','chart','error');
+  at+=200;
   queue.record('stocks','chart','ok');
   queue.record('auth','chart','ok');
   queue.record('stocks','chart');
   await queue.flush();
-  assert.deepEqual(batches,[[{source:'stocks',panel:'chart',state:'error'}]]);
+  assert.deepEqual(batches,[[{source:'stocks',panel:'chart',state:'ok'}]]);
+  assert.deepEqual(timing,[{ageMs:0,failureAgeMs:200}]);
   queue.record('stocks','chart','ok');
   queue.close();
   await queue.flush();
   assert.equal(batches.length,1);
+});
+
+test('daily signals outlive the 15 minute refresh without extending live chart or provider signals',()=>{
+  for (const source of ['stocks','crypto'] as const) {
+    const read=(panel:string,minutes:number)=>stateOf({panel,source,observed:now,state:'ok',origin:panel?'panel':'upstream'},now+minutes*60000);
+    for (const panel of ['watchlist','screener','builder','heat-map','custom-index']) {
+      assert.equal(read(panel,17),'ok');
+      assert.equal(read(panel,19),'unknown');
+    }
+    for (const panel of ['chart','strategy-results','seasonality','']) assert.equal(read(panel,11),'unknown');
+  }
+});
+
+test('one bounded retry keeps the original age, drops expired samples and stops on a permanent refusal',async()=>{
+  for (const mode of ['failure','timeout','discard','expired','close']) {
+    let at=0;
+    const ages:number[]=[];
+    const queue=createQueue(async (_,timing)=>{
+      ages.push(timing[0].ageMs);
+      if (mode==='timeout') throw Error('timeout');
+      return mode==='discard' ? 'discard' : false;
+    },()=>at);
+    queue.record('stocks','chart','ok');
+    at=30000;
+    await queue.flush();
+    if (mode==='close') queue.close();
+    at=mode==='expired' ? 91000 : 60000;
+    await queue.flush();
+    await queue.flush();
+    assert.deepEqual(ages,['failure','timeout'].includes(mode)?[30000,60000]:[30000],mode);
+  }
+});
+
+test('a late failed POST cannot overwrite a recovery, revive a suspended tab or cross a session boundary',async()=>{
+  let at=0;
+  const wait=Promise.withResolvers<boolean>();
+  const sent:unknown[]=[];
+  const queue=createQueue(async ([event],[time])=>{sent.push([event.state,time]);return wait.promise;},()=>at);
+  queue.record('crypto','chart','error');
+  at=30000;
+  const flush=queue.flush();
+  at=32000;
+  queue.record('crypto','chart','ok');
+  await queue.flush();
+  assert.equal(sent.length,1);
+  wait.resolve(false);
+  await flush;
+  at=60000;
+  await queue.flush();
+  assert.deepEqual(sent[1],['ok',{ageMs:28000,failureAgeMs:60000}]);
+  at=200000;
+  await queue.flush();
+  assert.equal(sent.length,2);
+  queue.close();
+  queue.record('crypto','chart','ok');
+  await queue.flush();
+  assert.equal(sent.length,2);
+});
+
+test('hiding a tab flushes pending deliveries only and removes listeners on logout',async t=>{
+  const sent:boolean[]=[];
+  const descriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');
+  t.after(()=>{
+    observeDeliveries();
+    if (descriptor) Object.defineProperty(document,'visibilityState',descriptor);
+    else Reflect.deleteProperty(document,'visibilityState');
+  });
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+  observeDeliveries(async (_events,_times,closing)=>{sent.push(closing);return true;});
+  delivered('stocks','chart','ok');
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  await Promise.resolve();
+  window.dispatchEvent(new window.Event('pagehide'));
+  delivered('stocks','chart','ok');
+  observeDeliveries();
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  assert.deepEqual(sent,[true]);
 });
 
 test('members never request the admin feed', async t => {

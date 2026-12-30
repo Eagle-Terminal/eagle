@@ -1,4 +1,4 @@
-import { researchSources } from '../src/monitor/catalog.ts';
+import { researchSources, usableQuoteValue } from '../src/monitor/catalog.ts';
 import { metricSources } from '../src/metrics/metricSources.ts';
 // Reads what an answer of Eagle's own /api/ routes proves about each market data provider, for the Monitor.
 //
@@ -51,6 +51,7 @@ function newest(times, now) {
 
 /** Instant of a chart time: UTC seconds for crypto and daily bars, New York wall-clock seconds for stock minutes. */
 function chartInstant(time, wallClock) {
+  if (!Number.isSafeInteger(time) || time <= 0 || time > 8_639_999_900_000) return NaN;
   if (!wallClock) return time * 1000;
   let instant = time + 5 * 3600;
   for (let i = 0; i < 2; i++) instant += time - exchangeChartTime(instant);
@@ -112,7 +113,7 @@ function chartHistory({ params, status, data, headers, now }) {
   const last = Array.isArray(data.bars) ? data.bars.at(-1) : undefined;
   if (!last || data.symbol !== symbol || data.interval !== interval || !validBars(data.bars)) return [signal(source, 'unknown', origin)];
   const at = chartInstant(last.time, source === 'stocks' && interval !== '1D');
-  if (at > now + CLOCK_SKEW) return [signal(source, 'unknown', origin)];
+  if (!Number.isFinite(at) || at > now + CLOCK_SKEW) return [signal(source, 'unknown', origin)];
   // Older dates asked for by the user are not the age of the feed: only a range that ends in the closed session dates it.
   const current = !params.has('before') || new Date(last.time * 1000).toISOString().slice(0, 10) === data.session;
   const state = headers['x-eagle-history-cache'] === 'stale' ? 'stale'
@@ -131,14 +132,19 @@ function quotes({ params, status, data, now }) {
     return [...groups].map(([source, symbols]) => symbols.includes(first) ? barsError(source, data) : unknown(source));
   }
   const rows = new Map();
+  const requested = params.get('fields')?.split(',').filter(Boolean);
   for (const row of list(data.rows)) {
     const at = instantOf(row?.asOf);
-    if (at !== undefined && at <= now && isObject(row.values)) rows.set(row.symbol, { at, filled: Object.values(row.values).some(value => value !== null) });
+    if (at === undefined || at > now || !isObject(row.values)) continue;
+    const values = requested?.length ? requested.map(field => row.values[field]) : Object.values(row.values);
+    const filled = values.filter(usableQuoteValue).length;
+    if (filled) rows.set(row.symbol, { at, complete: filled === values.length });
   }
   return [...groups].map(([source, symbols]) => {
     const received = symbols.flatMap(symbol => rows.get(symbol) ?? []);
-    if (!received.some(row => row.filled)) return unknown(source);
-    return signal(source, received.length < symbols.length ? 'partial' : 'ok', 'unknown', newest(received.map(row => row.at), now));
+    if (!received.length) return unknown(source);
+    const partial = received.length < symbols.length || received.some(row => !row.complete);
+    return signal(source, partial ? 'partial' : 'ok', 'unknown', newest(received.map(row => row.at), now));
   });
 }
 
@@ -146,27 +152,42 @@ function chartLive({ params, status, data, now }) {
   const groups = bySource((params.get('symbols') ?? '').split(','));
   if (status === 404) return [];
   const answered = status === 200 && isObject(data.symbols) && (data.session === null || validCalendarDate(data.session));
-  if (!answered) return [...groups.keys()].map(unknown);
+  if (!answered || (data.failedSymbols !== undefined && (!Array.isArray(data.failedSymbols) ||
+      !data.failedSymbols.every(isText)))) return [...groups.keys()].map(unknown);
+  const failed = new Set(data.failedSymbols);
   return [...groups].flatMap(([source, symbols]) => {
-    const entries = symbols.filter(symbol => Object.hasOwn(data.symbols, symbol)).map(symbol => data.symbols[symbol]);
+    const entries = symbols.filter(symbol => Object.hasOwn(data.symbols, symbol));
     // Outside the stock session there are no minutes to serve.
-    if (source === 'stocks' && data.session === null && !entries.length) return [];
+    const hasFailure = symbols.some(s => failed.has(s));
+    if (source === 'stocks' && data.session === null && !entries.length && !hasFailure) return [];
     const wallClock = source === 'stocks';
     let fresh = 0, late = 0, unclear = 0;
     const times = [];
-    for (const entry of entries) {
+    for (const symbol of entries) {
+      const entry = data.symbols[symbol];
       if (!isObject(entry) || !validCalendarDate(entry.session) || !validBars(entry.bars) || !Number.isFinite(entry.through) ||
-        !entry.bars.length && !isBar(entry.provisional)) { unclear++; continue; }
+        !entry.bars.length && !isBar(entry.provisional)) {
+        unclear++;
+        continue;
+      }
       const last = entry.bars.at(-1);
       const at = last && chartInstant(last.time, wallClock);
-      if (at > now + CLOCK_SKEW) { unclear++; continue; }
-      if (now - chartInstant(entry.through, wallClock) > LIVE_DELAY[source]) late++;
+      const through = chartInstant(entry.through, wallClock);
+      if (!Number.isSafeInteger(through) || through > now + CLOCK_SKEW ||
+          last && (!Number.isFinite(at) || at > now + CLOCK_SKEW)) {
+        unclear++;
+        continue;
+      }
+      // The service retains the last good bars when its refresh fails. A recent
+      // query boundary is not proof of a successful refresh (or a new trade).
+      if (failed.has(symbol) || now - through > LIVE_DELAY[source]) late++;
       else fresh++;
       if (last) times.push(at);
     }
     // While its session runs, a symbol is left out only when its first load failed (historyPilot.mjs, liveGet).
     const missing = symbols.length - entries.length;
-    const state = fresh ? late || missing ? 'partial' : 'ok' : late ? 'stale' : missing && !unclear ? 'error' : 'unknown';
+    const state = fresh === symbols.length ? 'ok' : fresh ? 'partial' : late ? 'stale' :
+      hasFailure || (missing && !unclear) ? 'error' : 'unknown';
     return [signal(source, state, state === 'error' ? 'upstream' : 'unknown', newest(times, now))];
   });
 }

@@ -81,6 +81,32 @@ test('monitor waits for visible watchlist data and separates missing stocks from
   ]);
 });
 
+test('a received Watchlist row with a null quote stays partial without removing its date',async t=>{
+  const submitted:Delivery[]=[];
+  let flush!:()=>Promise<void>;
+  const timer=window.setInterval;
+  try {
+    window.setInterval=((fn:typeof flush)=>{flush=fn;return 0;}) as typeof window.setInterval;
+    observeDeliveries(async batch=>{submitted.push(...batch);return true;});
+  } finally { window.setInterval=timer; }
+  t.after(()=>observeDeliveries());
+  const saved=list(['VZ']);
+  t.mock.method(globalThis,'fetch',async(input:string)=>{
+    const fields=new URL(input,'https://local.test').searchParams.get('fields')!.split(',');
+    return Response.json({rows:[{symbol:'VZ',asOf:today,values:Object.fromEntries(fields.map(key=>[key,null]))}]},
+      {headers:{'X-Eagle-History-TTL':'60000'}});
+  });
+  let date:string|undefined;
+  function Probe(){
+    date=usePanelMarketData(saved,panels,today).history.quoteDates.VZ;
+    return null;
+  }
+  await render(<Probe/>);
+  await flush();
+  assert.equal(date,today);
+  assert.deepEqual(submitted,[{source:'stocks',panel:'watchlist',state:'partial'}]);
+});
+
 test('the Watchlist, an active screen and a Builder projection share quotes, missing rows and manual retries', async t => {
   const gate = Promise.withResolvers<void>();
   const missing = new Set(['IRDM']);

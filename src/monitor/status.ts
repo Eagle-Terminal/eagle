@@ -48,12 +48,17 @@ const minutes: Record<Sample['source'],number> = {
   close:60, dex:35, cot:120, fear:75, aaii:125, bea:125, fed:75, ecb:75, auth:10, storage:15,
 };
 export function signalMinutes(item:Sample) {
+  // Shared daily history refreshes every 15 min. Allow time for the response,
+  // one scheduled batch and a retry. Chart and on-demand readers keep their own lease.
+  if ((item.source==='stocks' || item.source==='crypto') && dailyPrices.has(item.panel)) return 18;
   return item.panel ? Math.min(minutes[item.source],65) : minutes[item.source];
 }
+const dailyPrices = new Set(['watchlist','screener','bubble-chart','heat-map','performance-chart','grotection',
+  'custom-index','position-size-calculator','builder']);
 export function stateOf(item: Sample | undefined, now:number):Health {
   if (!item || !order.includes(item.state) || !Number.isSafeInteger(item.observed) || item.observed <= 0 || item.observed > now + 60_000 ||
     now - item.observed > 60000 * signalMinutes(item)) return 'unknown';
-  if (!item.panel && item.state === 'ok' && item.origin === 'cache') return 'partial';
+  if (!item.panel && item.state === 'ok' && item.origin !== 'upstream') return item.origin === 'cache' ? 'partial' : 'unknown';
   return item.state;
 }
 function panelReading(sample:MonitorSample|undefined, now:number): Pick<Consumer,'state'|'delay'> {
@@ -76,20 +81,37 @@ export function stamp(t?:number) {
 }
 function reading(id:ProbeId, route:Sample|undefined, period:number, now:number) {
   const check = route?.direct;
-  const valid = check && now >= check.observed - 60_000 &&
-    now - check.observed <= (period + 3) * 60_000;
+  // A change of session may shorten a lease, never resurrect an expired one.
+  function recent(at:number) {
+    if (!Number.isSafeInteger(at) || at <= 0 || at > now + 60_000) return false;
+    const window = id==='stocks' ? Math.min(period,checkMinutes(at).stocks) : period;
+    return now - at <= (window + 3) * 60_000;
+  }
+  const retryAt = check?.state==='error' && check.http===429 && check.retryAt && check.retryAt>now &&
+    check.retryAt<=check.observed+86400000 && check.observed<=now ? check.retryAt : undefined;
+  const valid = check && (recent(check.observed) || retryAt !== undefined);
   const sample: Sample | undefined = valid ? {source:id,panel:'',origin:'upstream',...check} : route;
-  const state = valid ? check.state : stateOf(sample,now);
+  // Older deployments can return an upstream route without a separate probe.
+  // Once superseded, it must never replace a newer expired probe.
+  const obsolete = route?.origin==='upstream' && (!recent(route.observed) || !!check && route.observed<=check.observed);
+  const recentRoute = valid && route && route.observed >= check.observed && route.origin!=='upstream' &&
+    stateOf(route,now)!=='unknown' ? route : undefined;
+  // A probe of one instrument cannot certify a later degraded live batch.
+  // A cache fallback is independent of the reachability of the provider.
+  const degraded = valid && check.state==='ok' && (id==='stocks'||id==='crypto') && recentRoute?.origin==='unknown' &&
+    (recentRoute.state==='partial'||recentRoute.state==='stale'||recentRoute.state==='error');
+  const state:Health = degraded ? 'partial' : valid ? check.state : obsolete ? 'unknown' : stateOf(sample,now);
+  const routeNote = recentRoute ? (recentRoute.origin==='cache' ? 'Cache' : 'Rota do Eagle')+' · '+healthLabel[recentRoute.state] : undefined;
   const origin = sample && ({cache:'Cache',upstream:'Origem',unknown:'Rota do Eagle',panel:'Painel'}[sample.origin ?? 'unknown']);
   const evidence = sample ? [
     valid ? check.automatic ? 'Verificação automática' : 'Uso do Eagle · origem confirmada' : origin, sample.http && 'HTTP '+sample.http, sample.ms != null && sample.ms+' ms',
     sample.dataAt && 'Dado '+stamp(sample.dataAt), sample.success && 'Sucesso '+stamp(sample.success),
     sample.failure && 'Falha '+stamp(sample.failure)+(sample.failureCode ? ' (HTTP '+sample.failureCode+')':''),
-    valid && route?.origin==='cache' && route.observed>=check.observed && 'Última rota atendida pelo cache',
+    routeNote, retryAt && 'Nova tentativa a partir de '+stamp(retryAt)+' UTC',
     check && !valid && 'Última confirmação da fonte '+stamp(check.observed),
     state==='unknown' && 'Sem evidência recente suficiente',
   ].filter(Boolean).join(' · ') : 'Nenhuma observação registrada para esta fonte.';
-  return {state,evidence,last:sample?.observed,sample,method:valid ? (check.automatic ? 'Verificação automática' : 'Uso do Eagle') : origin};
+  return {state,evidence,last:sample?.observed,sample,routeNote,retryAt,method:valid ? (check.automatic ? 'Verificação automática' : 'Uso do Eagle') : origin};
 }
 
 // All three feeds must be healthy to show green. Deliveries cannot promote a provider.

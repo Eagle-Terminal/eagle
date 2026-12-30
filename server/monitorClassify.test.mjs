@@ -162,6 +162,34 @@ test('live minutes: a refresh that stopped advancing is stale', () => {
   assert.equal(live('AAPL', newYork('11:44'), { bars: [] }).state, 'unknown');
 });
 
+test('a live refresh failure cannot be hidden by retained bars, an empty entry or another market',()=>{
+  const session='2026-12-10', through=NOW/1000-60;
+  const btc='BTC/USD', eth='ETH/USD', entry={session,through,bars:[bar(through-60)]};
+  const live=(symbols,failedSymbols=[],names=Object.keys(symbols))=>classify(
+    '/api/chart-live?symbols='+names.join(','),200,{session,symbols,failedSymbols}).map(x=>x.state);
+  assert.deepEqual(live({[btc]:entry},[btc]),['stale']);
+  assert.deepEqual(live({[btc]:entry,[eth]:entry},[eth]),['partial']);
+  assert.deepEqual(live({[btc]:entry,AAPL:{...entry,through:through-18000,bars:[bar(through-18060)]}},[btc]),['stale','ok']);
+  assert.deepEqual(live({[btc]:entry,[eth]:{...entry,bars:[]}}),['partial']);
+  assert.deepEqual(live({[btc]:{...entry,bars:[]}},[btc]),['error']);
+  assert.deepEqual(live({[btc]:entry},'bad'),['unknown']);
+  assert.deepEqual(live({[btc]:{...entry,through:through+86400}}),['unknown']);
+  assert.deepEqual(live({[btc]:entry},[eth]),['ok']);
+  assert.deepEqual(live({[btc]:{...entry,bars:[],provisional:bar(1)}},[btc]),['stale']);
+  assert.deepEqual(live({[btc]:{...entry,bars:[bar(through-3600)]}}),['ok'],'a quiet interval is not a request failure');
+});
+
+test('empty quote rows and missing requested fields count against coverage',()=>{
+  const quote=(symbol,values)=>({symbol,values,asOf:'2026-12-09'});
+  const read=(other)=>classify('/api/chart-history?symbols=AAPL,MSFT&fields=price,volume',200,
+    {rows:[quote('AAPL',{price:10,volume:0}),quote('MSFT',other)]})[0].state;
+  assert.equal(read({price:11,volume:0}),'ok');
+  const stages=classify('/api/chart-history?symbols=AAPL&fields=stageAnalysis',200,
+    {rows:[quote('AAPL',{stageAnalysis:'Stage 2'})]});
+  assert.equal(stages[0].state,'ok');
+  for (const other of [{price:null},{price:12},{price:11,volume:null},{price:'bad'},{}]) assert.equal(read(other),'partial');
+});
+
 test('metric inputs attribute only what a single provider writes', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'eagle-monitor-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

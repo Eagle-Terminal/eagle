@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { usePanelQuotes } from '../builder/usePanelQuotes.ts';
 import { useHistorySeries } from '../chart/historyPilot.ts';
 import { delivered, observing } from '../monitor/delivery.ts';
+import { completeQuotes } from '../monitor/catalog.ts';
 import { isCryptoSymbol, historySymbolFor } from '../chart/historyUniverse.ts';
 import type { DashboardPanel } from '../workspace.ts';
 import type { MarketData } from './marketData.ts';
@@ -52,12 +53,17 @@ export function useWatchPrices(saved: MarketData, table: readonly string[], seri
   }, [unavailable, market, plan.tickers, priced, bars]);
   const history = useMemo(() => {
     const quoteDates: Record<string, string> = {};
-    for (const row of quotes.data?.rows ?? []) quoteDates[historySymbolFor(row.symbol)!] = row.asOf;
+    const partialQuotes = new Set<string>();
+    for (const row of quotes.data?.rows ?? []) {
+      const symbol = historySymbolFor(row.symbol)!;
+      quoteDates[symbol] = row.asOf;
+      if (observing() && !completeQuotes(row.values)) partialQuotes.add(symbol);
+    }
     const failed = new Set(unavailable);
     for (const ticker of quotes.missing) failed.add(historySymbolFor(ticker) ?? ticker);
     for (const symbol of plan.canonical) if (bars[symbol]?.length === 0) failed.add(symbol);
     const loading = quotes.loading || plan.canonical.some(symbol => !bars[symbol] && !failed.has(symbol));
-    return { bars, quoteDates, loading, incompleteSymbols: incomplete, error: failed.size > 0, failedSymbols: [...failed], retry };
+    return { bars, quoteDates, partialQuotes, loading, incompleteSymbols: incomplete, error: failed.size > 0, failedSymbols: [...failed], retry };
   }, [bars, plan.canonical, quotes.data, quotes.loading, quotes.missing, unavailable, incomplete, retry]);
   useEffect(() => {
     if (source !== 'dashboard') reportPrices(source === 'preview' ? 'screener' : 'builder', symbols, history);
@@ -68,17 +74,19 @@ export function useWatchPrices(saved: MarketData, table: readonly string[], seri
 function reportPrices(panel: string, tickers: readonly string[], history: ReturnType<typeof useWatchPrices>['history']) {
   if (!observing() || history.loading || !tickers.length) return;
   const failed = new Set(history.failedSymbols);
-  const counts = { stocks: {good:0, missing:0}, crypto: {good:0, missing:0} };
+  const counts = { stocks: {good:0, missing:0, partial:false}, crypto: {good:0, missing:0, partial:false} };
   for (const ticker of tickers) {
     const symbol = historySymbolFor(ticker);
     if (!symbol) continue;
     const count = counts[isCryptoSymbol(symbol) ? 'crypto' : 'stocks'];
     if (failed.has(symbol)) count.missing++;
+    else if (history.partialQuotes.has(symbol)) count.partial=true;
     else if (history.quoteDates[symbol] || history.bars[symbol]?.length) count.good++;
   }
   for (const source of ['stocks', 'crypto'] as const) {
-    const {good, missing} = counts[source];
-    if (good || missing) delivered(source, panel, missing ? good ? 'partial' : 'error' : 'ok');
+    const {good, missing, partial} = counts[source];
+    if (partial || good && missing) delivered(source,panel,'partial');
+    else if (good || missing) delivered(source,panel,missing ? 'error' : 'ok');
   }
 }
 

@@ -1,5 +1,5 @@
 import { waitUntil } from '@vercel/functions';
-import { catalog, researchSources, order, validPair, worse } from '../src/monitor/catalog.ts';
+import { catalog, researchSources, order, validPair, worse, MAX_DELIVERY_AGE_MS } from '../src/monitor/catalog.ts';
 import { classifyResponse } from './monitorClassify.mjs';
 
 const MAX_EVENTS = 96;
@@ -7,6 +7,8 @@ const ttl = 15_000;
 const finite = n => Number.isSafeInteger(n) && n > 0;
 const valid = value => value && typeof value === 'object' && !Array.isArray(value);
 const states = new Set(order);
+const eventKeys = new Set(['source','panel','state','ageMs','failureAgeMs']);
+const boundedAge = n => Number.isSafeInteger(n) && n>=0 && n<=MAX_DELIVERY_AGE_MS;
 const serverSources = new Set([...Object.keys(catalog), ...Object.values(researchSources)]);
 
 // The browser can report only predeclared links. Source health, HTTP codes and
@@ -16,11 +18,20 @@ export function deliveries(body) {
       !body.events.length || body.events.length > MAX_EVENTS) return null;
   const unique = new Map();
   for (const event of body.events) {
-    if (!valid(event) || Object.keys(event).length !== 3 || typeof event.source !== 'string' ||
+    if (!valid(event) || Object.keys(event).some(key=>!eventKeys.has(key)) || typeof event.source !== 'string' ||
       typeof event.panel !== 'string' || !validPair(event.source,event.panel) || !states.has(event.state)) return null;
-    const {source,panel,state} = event;
+    const {source,panel,state,ageMs,failureAgeMs} = event;
+    if ((ageMs!==undefined && !boundedAge(ageMs)) ||
+        (failureAgeMs!==undefined && (!boundedAge(failureAgeMs) || ageMs===undefined || failureAgeMs<ageMs))) return null;
     const key = source + ':' + panel;
-    unique.set(key, {source,panel,origin:'panel',state: worse(unique.get(key)?.state ?? 'ok', state)});
+    const previous = unique.get(key);
+    // Older clients can send repeated untimed observations. Timed clients
+    // already reduce each link and must not supply contradictory ages.
+    if (previous && (previous.ageMs!==undefined || ageMs!==undefined)) return null;
+    const sample = {source,panel,origin:'panel',state: worse(previous?.state ?? 'ok', state)};
+    if (ageMs!==undefined) sample.ageMs = ageMs;
+    if (failureAgeMs!==undefined) sample.failureAgeMs = failureAgeMs;
+    unique.set(key,sample);
   }
   return [...unique.values()];
 }
@@ -96,6 +107,7 @@ export function createReporter(write, clock = Date.now, defer = waitUntil) {
         const outcome = headers['x-eagle-source-status'];
         for (const sample of samples) {
           const live = url.startsWith('/api/chart-live?') && res.monitorMarkets?.includes(sample.source);
+          if (live && sample.state==='partial') sample.origin='upstream';
           if ((live || res.monitorFresh || outcome==='fresh') && sample.state==='ok' && sample.origin==='unknown') sample.origin='upstream';
           if (outcome === 'stale' && status === 200) Object.assign(sample, {state:'stale', origin:'cache'});
           if (outcome === 'failed' && status >= 500) Object.assign(sample, {state:'error', origin:'upstream'});

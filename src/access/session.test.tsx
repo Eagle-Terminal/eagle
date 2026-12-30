@@ -12,6 +12,7 @@ import { accessConfig, takeAuthLink } from './configuration.ts';
 import { authStorageKey, checkAccess, watchAccess } from './session.ts';
 import type { AccessState } from './session.ts';
 import { createAccess, TerminalAccess } from './Access.tsx';
+import { delivered } from '../monitor/delivery.ts';
 
 const project = 'https://fbslneizynkxartimtdw.supabase.co';
 const key = 'sb_publishable_test';
@@ -47,6 +48,49 @@ function stubAuth() {
 afterEach(async () => {
   await cleanup();
   window.history.replaceState(null, '', '/');
+});
+
+test('active sessions send bounded monitor ages, retry temporary failures and stop at logout',async t=>{
+  const {auth,setShared,emit}=stubAuth();
+  setShared(alice);
+  const posted:RequestInit[]=[];
+  t.mock.method(globalThis,'fetch',async(path:string,options:RequestInit)=>{
+    if(path==='/api/monitor'){
+      posted.push(options);
+      return new Response(null,{status:posted.length===1 ? 429 : 204});
+    }
+    const result=response('active');
+    result.headers.set('X-Eagle-Monitor','1');
+    return result;
+  });
+  let send!:()=>Promise<void>;
+  t.mock.method(window,'setInterval',(callback:()=>Promise<void>,delay:number)=>{
+    if(delay===30000) send=callback;
+    return 0;
+  });
+  const watcher=watchAccess(auth,config,()=>{});
+  try{
+    await flush();
+    delivered('stocks','chart','error');
+    delivered('stocks','chart','ok');
+    await send();
+    await send();
+    await send();
+    assert.equal(posted.length,2);
+    for(const options of posted){
+      assert.equal(new Headers(options.headers).get('authorization'),'Bearer alice-token');
+      const {events}=JSON.parse(String(options.body));
+      assert.equal(events.length,1);
+      const {ageMs,failureAgeMs,...rest}=events[0];
+      assert.deepEqual(rest,{source:'stocks',panel:'chart',state:'ok'});
+      assert.ok(ageMs>=0 && ageMs<=failureAgeMs && failureAgeMs<=90000);
+    }
+    delivered('stocks','chart','ok');
+    emit(null);
+    await flush();
+    await send();
+    assert.equal(posted.length,2);
+  }finally{watcher.close();}
 });
 
 test('ordinary first pageshow does not cancel and repeat an in-flight initial access request', async t => {

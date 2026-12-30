@@ -150,10 +150,12 @@ export function watchAccess(auth: Auth, config: AccessConfig, notify: (state: Ac
         }
         checkedId = account.id;
         if (account.status !== 'active') return lock(account.status, verified.user.email);
-        observeDeliveries(monitor ? async events => {
+        observeDeliveries(monitor ? async (batch,timing,closing) => {
+          const events = batch.map((event,i)=>({...event,...timing[i]}));
           const result = await eagleFetch('/api/monitor', {method:'POST', headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({events}), signal:AbortSignal.timeout(8000)});
-          return result.ok;
+            body:JSON.stringify({events}), keepalive:closing, signal:AbortSignal.timeout(8000)});
+          if (result.ok) return true;
+          return result.status===408 || result.status===429 || result.status>=500 ? false : 'discard';
         } : undefined);
         if (!opened) openingMark('verified');
         return activate(account, verified);

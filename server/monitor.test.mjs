@@ -49,6 +49,28 @@ test('server coalesces identical samples but saves a failure and recovery immedi
   assert.equal(deliveries({events:[{panel:'chart',source:'auth',state:'ok'}]}),null);
 });
 
+test('panel timing accepts bounded ages only, including a failure preceding recovery',()=>{
+  const event={source:'stocks',panel:'chart',state:'ok',ageMs:1200,failureAgeMs:4000};
+  assert.deepEqual(deliveries({events:[event]}),[{...event,origin:'panel'}]);
+  for(const invalid of [{ageMs:-1},{ageMs:.5},{ageMs:90001},{ageMs:null},{ageMs:undefined},
+    {failureAgeMs:1199},{failureAgeMs:90001},{observed:1},{failure:0},{http:200},{origin:'upstream'}]){
+    assert.equal(deliveries({events:[{...event,...invalid}]}),null);
+  }
+  assert.equal(deliveries({events:[event,event]}),null);
+});
+
+test('proof that one market was contacted cannot promote a partially failed live batch',async()=>{
+  const now=Date.parse('2026-12-10T17:00:00Z'), through=now/1000-60;
+  const session='2026-12-10', entry={session,through,bars:[{time:through-60,open:2,close:2,low:1,high:3,volume:1}]};
+  const saved=[], tasks=[];
+  const reporter=createReporter((_,batch)=>saved.push(...batch),()=>now,task=>tasks.push(task));
+  const res={statusCode:200,end(){},monitorMarkets:['crypto']};
+  reporter.observe({method:'GET',url:'/api/chart-live?symbols=BTC%2FUSD,ETH%2FUSD'},res,[]);
+  res.end(JSON.stringify({session,symbols:{'BTC/USD':entry,'ETH/USD':entry},failedSymbols:['BTC/USD']}));
+  await Promise.all(tasks);
+  assert.deepEqual(saved.map(x=>[x.source,x.state,x.origin]),[['crypto','partial','upstream']]);
+});
+
 test('metric attribution only follows real providers and the saved fields they supplied', () => {
   const at = 1750000000000;
   const tags = provenance(undefined,['quarter','annual','profile','shortInterest'],new Set(['annual']),at);
