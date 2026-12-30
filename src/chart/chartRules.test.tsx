@@ -229,7 +229,7 @@ it('shows and saves a separate right margin only in Static mode', async () => {
   assert.equal(margin()?.value, '12');
 });
 
-it('keeps the Builder colors when switching a chart from bars to candles and back with unchanged history', async t => {
+it('keeps Builder colors through chart type changes and waits for the first paint of a new timeframe', async t => {
   const service = chartService();
   const script = newScript('Indicator', [], 'indicator("Color", overlay=true)\nbarcolor(close > open ? #00FF00 : #FF6347)');
   const worker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
@@ -242,10 +242,15 @@ it('keeps the Builder colors when switching a chart from bars to candles and bac
     service.close();
   });
   localStorage.setItem(projectKey, JSON.stringify([script]));
+  let release: (() => void) | undefined;
   Object.defineProperty(globalThis, 'Worker', { configurable: true, value: class {
     run = builderPineSession();
     onmessage?: (event: { data: ReturnType<typeof this.run> }) => void;
-    postMessage(request: BuilderPineRequest) { queueMicrotask(() => this.onmessage?.({ data: this.run(request) })); }
+    postMessage(request: BuilderPineRequest) {
+      const finish = () => this.onmessage?.({ data: this.run(request) });
+      if (request.timeframe === '1W') release = finish;
+      else queueMicrotask(finish);
+    }
     terminate() {}
   } });
   const { control } = await open(service, 'AAPL', '1D', { indicators: [newBuilderIndicator(script)] });
@@ -257,6 +262,15 @@ it('keeps the Builder colors when switching a chart from bars to candles and bac
     assert.equal(price().type, type);
     assert.deepEqual(price().data.map(bar => bar.color), colors);
   }
+  await act(async () => control.setTimeframe('1W'));
+  await settle(service);
+  assert.ok(release, 'the weekly bars reached the indicator worker');
+  assert.equal(price().data.length, 0, 'unpainted weekly bars must not appear while the worker is pending');
+  await act(async () => release!());
+  assert.ok(price().data.length > 0 && price().data.every(bar => bar.color));
+  await act(async () => control.setTimeframe('1D'));
+  await settle(service);
+  assert.ok(price().data.length > 0 && price().data.every(bar => bar.color));
 });
 
 it('keeps the chart menu and the focus until a choice is saved', async () => {
