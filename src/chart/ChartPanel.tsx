@@ -1112,7 +1112,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   // Daily studies on the intraday charts use the same symbol's daily series.
   const studyDaily = useChartHistory(intradayChart ? pilotSymbol : undefined, '1D');
   const activeSettings = { ...settings, indicators: activeIndicators };
-  const bars = opening ? emptyBars : history.bars ?? emptyBars;
+  const historyBars = opening ? emptyBars : history.bars ?? emptyBars;
   const openingSessions = intradayChart && !cryptoPair ? activeIndicators.reduce((sessions, indicator) =>
     indicator.kind === 'openingRange' ? Math.max(sessions, Number(indicator.study?.history ?? DEFAULT_OPENING_RANGE_SESSIONS)) : sessions, 0) : 0;
   const openingNeed = useMemo(() => openingSessions ? { end: need.end, bars: openingSessions * 390 } : undefined,
@@ -1125,17 +1125,27 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     { interval: pilotInterval, bars: latest(need, pilotTimeframe, mode) },
     ...(intradayChart ? [{ interval: '1D' as const, bars: 1 }] : []),
     ...(openingNeed ? [{ interval: '1m' as const, bars: latest(openingNeed, '1m') }] : [])]);
-  const dailyCoverage = intradayChart && coversStudyWindow(bars, studyDaily.bars, need, true);
+  const dailyCoverage = intradayChart && coversStudyWindow(historyBars, studyDaily.bars, need, true);
   const previousDaily = useRef<Bar[]>(undefined);
   const dailyBars = useMemo(() => {
     // Grouped timeframes: the daily bars they were grouped from.
     if (grouped) return opening ? emptyBars : history.daily ?? emptyBars;
-    if (pilotInterval === '1D') return bars;
+    if (pilotInterval === '1D') return historyBars;
     if (!dailyCoverage || !studyDaily.bars) return emptyBars;
     const end = need.end;
     // Scrolling an intraday chart moves the end all the time, almost always inside the same day.
     return previousDaily.current = end === null ? studyDaily.bars : sameBars(previousDaily.current, studyDaily.bars.filter(bar => bar.time <= end));
-  }, [grouped, opening, history.daily, pilotInterval, bars, dailyCoverage, studyDaily.bars, need.end]);
+  }, [grouped, opening, history.daily, pilotInterval, historyBars, dailyCoverage, studyDaily.bars, need.end]);
+  const pineDaily = useMemo(() => studies.length && intradayChart && !dailyCoverage && history.live && studyDaily.bars
+    ? pineLiveDaily(historyBars, studyDaily.bars, need, history.live) : dailyBars,
+  [studies.length, intradayChart, dailyCoverage, history.live, studyDaily.bars, historyBars, need, dailyBars]);
+  const builderResults = useBuilderPine(studies, historyBars, symbol ?? '', settings.timeframe, pineDaily, cryptoPair, extended,
+    history.live?.through);
+  // A new timeframe has no compatible prior colors. Give the worker its history
+  // immediately, but only display the series once its first paint (or error) arrives.
+  const waitingForPaint = historyBars.length > 0 && studies.some(study =>
+    !builderResults.has(study.id) && /\bbarcolor\s*\(/.test(study.source));
+  const bars = waitingForPaint ? emptyBars : historyBars;
   const dataBar = settings.appearance.dataBar;
   const editingSettings = menu?.kind === 'settings';
   const needsDaily = editingSettings || dataBar?.show && dataBar.selected.some(isDailyPoint);
@@ -1203,11 +1213,6 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   useEffect(() => {
     if (noticeId) reportChartNotice(JSON.parse(noticeId) as ChartNotice);
   }, [noticeId]);
-  const pineDaily = useMemo(() => studies.length && intradayChart && !dailyCoverage && history.live && studyDaily.bars
-    ? pineLiveDaily(bars, studyDaily.bars, need, history.live) : dailyBars,
-  [studies.length, intradayChart, dailyCoverage, history.live, studyDaily.bars, bars, need, dailyBars]);
-  const builderResults = useBuilderPine(studies, bars, symbol ?? '', settings.timeframe, pineDaily, cryptoPair, extended,
-    history.live?.through);
   const errors = activeIndicators.flatMap(item => {
     if (!item.builder) return [];
     const error = !scripts.has(item.builder.id) ? 'Script unavailable.' : builderResults.get(item.id)?.error;
