@@ -25,21 +25,39 @@ const createMarkers = db => {
   const list = db.prepare("SELECT key, value FROM warehouse_runner WHERE key LIKE ? || '%' ORDER BY key");
   return { get: key => get.get(key)?.value, list: prefix => list.all(prefix) };
 };
-/** A stored load record; throws when it is not one, so that a damaged record never passes for a load, or for none. */
-function parseLoad(value) {
-  const load = JSON.parse(value);
-  if (!isLoadId(load?.id) || !['active', 'complete'].includes(load.state) || !Number.isFinite(load.startedAt)
-    || typeof load.sessions !== 'object' || load.sessions === null) throw new Error('Invalid warehouse load record');
-  return load;
+const MARKETS = ['stock', 'crypto'];
+const loadKey = (id, subset = '*') => ['load', id, subset].join('|');
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  && new Date(value + 'T00:00:00Z').toJSON()?.slice(0, 10) === value;
+/** Damage has its own `problem` code: it stops the load at once, and is never repaired or written over. */
+const damagedLoad = () => Object.assign(new Error('Invalid warehouse load record'), { problem: 'load-unread' });
+
+/**
+ * The load stored under `key` for `markets`, reduced to its known fields. Throws when the value is not a whole and
+ * coherent record of that very key, so that damage never passes for a load, or for none. Every version that wrote
+ * records wrote all these fields; only a load adopted as already ended has no count of unresolved tasks and no sessions.
+ */
+function parseLoad(key, value, markets = MARKETS) {
+  let load;
+  try { load = typeof value === 'string' ? JSON.parse(value) : undefined; } catch { /* Reported below. */ }
+  const { id, version, state, startedAt, finishedAt, unresolved, pages, sessions, adopted } = load ?? {};
+  const planned = sessions && typeof sessions === 'object' && !Array.isArray(sessions) ? Object.entries(sessions) : undefined;
+  const valid = isLoadId(id) && key.startsWith(loadKey(id, '')) && typeof version === 'string' && /^[\w.-]+$/.test(version)
+    && isCount(startedAt) && isCount(pages) && (adopted === undefined || adopted === true)
+    && planned?.every(([market, session]) => markets.includes(market) && isDate(session))
+    && (state === 'active' ? finishedAt === null && unresolved === null
+      : state === 'complete' && isCount(finishedAt) && finishedAt >= startedAt
+        && (isCount(unresolved) ? planned.length === markets.length : adopted && unresolved === null && !planned.length));
+  if (!valid) throw damagedLoad();
+  return { id, version, state, startedAt, finishedAt, unresolved, pages, sessions, ...(adopted && { adopted }) };
 }
-/** The recorded initial loads of the whole catalog, oldest first. Only reads, and creates nothing when there is none. */
-export function readLoads(store) {
-  return store.attach(db => {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warehouse_runner'").get()) return [];
-    return createMarkers(db).list('load|').filter(row => row.key.endsWith('|*')).map(row => parseLoad(row.value))
-      .sort((a, b) => a.startedAt - b.startedAt);
-  });
-}
+/** Reads the stored markers, creating nothing: `none` when no version of the worker ever ran. */
+const readMarkers = (store, read, none) => store.attach(db =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'warehouse_runner'").get() ? read(createMarkers(db)) : none);
+/** The recorded initial loads of the whole catalog, oldest first. */
+export const readLoads = store => readMarkers(store, markers => markers.list('load|').filter(row => row.key.endsWith('|*'))
+  .map(row => parseLoad(row.key, row.value)).sort((a, b) => a.startedAt - b.startedAt), []);
 
 const fingerprint = need => [need.missing.length, need.missing.at(-1)?.start ?? 0, need.missing.at(-1)?.end ?? 0, need.estimatedBars];
 /** Errors are reduced to a short code: a message could carry a URL, a header or a payload. */
@@ -65,43 +83,58 @@ export function createWarehouseRunner({
   const settings = { ...RUNNER_DEFAULTS, ...options };
   const mode = initialLoad === true ? 'initial' : 'recurring';
   const phases = PHASES[mode];
+  const markets = symbols ? [...new Set(symbols.map(symbol => resolveInstrument(symbol, policy).market))] : MARKETS;
+  const subset = symbols ? JSON.stringify([...symbols].sort()) : '*';
+  // The record of this initial load: { id, version, state: active | complete, startedAt, finishedAt, unresolved, pages,
+  // sessions: { market: session whose whole plan is queued } }. It is checked before anything is created or changed.
+  const ownKey = loadKey(loadId, subset);
+  let stored = mode === 'initial' ? readMarkers(store, saved => saved.get(ownKey)) : undefined; // The row as last read or written.
+  let load = stored === undefined ? undefined : parseLoad(ownKey, stored, markets);
   const queue = openWarehouseQueue(store, { ...queueSettings, enabled: true, clock: now });
   const markers = store.attach(db => {
     db.exec('CREATE TABLE IF NOT EXISTS warehouse_runner (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     const set = db.prepare('INSERT OR REPLACE INTO warehouse_runner VALUES (?, ?)');
-    return { ...createMarkers(db), set: (key, value) => { set.run(key, value); } };
+    const add = db.prepare('INSERT INTO warehouse_runner VALUES (?, ?)');
+    const replace = db.prepare('UPDATE warehouse_runner SET value = ? WHERE key = ? AND value = ?');
+    return { ...createMarkers(db), set: (key, value) => { set.run(key, value); }, add: (key, value) => { add.run(key, value); },
+      replace: (key, value, previous) => replace.run(value, key, previous).changes === 1 };
   });
 
-  const markets = symbols ? [...new Set(symbols.map(symbol => resolveInstrument(symbol, policy).market))] : ['stock', 'crypto'];
-  const subset = symbols ? JSON.stringify([...symbols].sort()) : '*';
   const markerKey = (kind, market) => [kind, policy.version, market, subset].join('|');
   const allowed = symbols && new Set(symbols.map(symbol => resolveInstrument(symbol, policy).symbol));
-  // The record of this initial load: { id, version, state: active | complete, startedAt, finishedAt, unresolved, pages,
-  // sessions: { market: session whose whole plan is queued } }.
-  const loadKey = id => ['load', id, subset].join('|');
-  const load = mode === 'initial' ? openLoad() : undefined;
-  const saveLoad = () => markers.set(loadKey(load.id), JSON.stringify(load));
-  function openLoad() {
-    const known = markers.get(loadKey(loadId)) ?? adoptLegacy();
-    if (known) return parseLoad(known);
+  if (mode === 'initial') load ??= createLoad();
+  /** Writes this load over the row it last read or wrote, and over nothing else. */
+  function saveLoad() {
+    const value = JSON.stringify(load);
+    if (!markers.replace(ownKey, value, stored)) throw damagedLoad();
+    stored = value;
+  }
+  function createLoad() {
+    const legacy = adoptLegacy();
     // A new authorization over an earlier load also gives what that one could not solve another set of attempts.
-    if (markers.list('load|').some(row => row.key.endsWith('|' + subset))) queue.retryFailed();
-    const fresh = { id: loadId, version: policy.version, state: 'active', startedAt: now(), finishedAt: null, unresolved: null, pages: 0, sessions: {} };
-    markers.set(loadKey(loadId), JSON.stringify(fresh));
-    return fresh;
+    if (!legacy && markers.list('load|').some(row => row.key.endsWith('|' + subset))) queue.retryFailed();
+    const value = JSON.stringify(legacy
+      ?? { id: loadId, version: policy.version, state: 'active', startedAt: now(), finishedAt: null, unresolved: null, pages: 0, sessions: {} });
+    const created = parseLoad(ownKey, value, markets);
+    markers.add(ownKey, value);
+    stored = value;
+    return created;
   }
   /** Until this version a load was a `grant` and an `initial` (all queued) marker per market, without an end. */
   function adoptLegacy() {
     if (loadId !== DEFAULT_LOAD_ID) return undefined;
-    const marked = kind => markers.list(kind + '|').map(row => row.key.split('|')).filter(key => key.slice(3).join('|') === subset);
-    const grants = marked('grant');
+    const marked = (kind, valid) => markers.list(kind + '|').map(row => ({ key: row.key.split('|'), value: row.value }))
+      .filter(({ key }) => key.slice(3).join('|') === subset).map(({ key, value }) => {
+        if (!valid(value)) throw damagedLoad();
+        return key;
+      });
+    const grants = marked('grant', value => value === '1');
     if (!grants.length) return undefined;
-    const queued = new Set(marked('initial').map(key => key[2]));
+    const queued = new Set(marked('initial', isDate).map(key => key[2]));
     const ended = markets.every(market => queued.has(market)) && !queue.progress(PHASES.initial).remaining;
-    const value = JSON.stringify({ id: loadId, version: grants.at(-1)[1], state: ended ? 'complete' : 'active', startedAt: now(),
-      finishedAt: ended ? now() : null, unresolved: null, pages: 0, sessions: {}, adopted: true });
-    markers.set(loadKey(loadId), value);
-    return value;
+    const at = now();
+    return { id: loadId, version: grants.at(-1)[1], state: ended ? 'complete' : 'active', startedAt: at,
+      finishedAt: ended ? at : null, unresolved: null, pages: 0, sessions: {}, adopted: true };
   }
   let finished = load?.state === 'complete';
 
@@ -162,7 +195,7 @@ export function createWarehouseRunner({
     const { byPhase } = queue.progress(phases);
     let unresolved = 0;
     for (const phase of phases) unresolved += (byPhase[phase]?.blocked ?? 0) + (byPhase[phase]?.exhausted ?? 0);
-    Object.assign(load, { state: 'complete', finishedAt: now(), unresolved });
+    Object.assign(load, { state: 'complete', finishedAt: Math.max(now(), load.startedAt), unresolved });
     saveLoad();
     finished = true;
     log(`Warehouse runner: initial load ${load.id} complete, ${unresolved} unresolved tasks`);
@@ -380,10 +413,10 @@ export function createWarehouseRunner({
       if (result.status !== 'busy') errors = 0;
       return result;
     }, error => {
-      const code = internalCode(error);
+      const code = error?.problem ?? internalCode(error);
       readyAt = now() + settings.errorMs;
-      if (++errors >= settings.maxInternalErrors) failure = code;
-      log(`Warehouse runner: ${code}${failure ? ', stopped after repeated errors' : ''}`);
+      if (error?.problem || ++errors >= settings.maxInternalErrors) failure = code;
+      log(`Warehouse runner: ${code}${failure ? ', stopped' : ''}`);
       return { status: failure ? 'failed' : 'error', error: code };
     }).then(result => {
       if (result.status !== 'idle') lastResult = { ...result, at: now() };

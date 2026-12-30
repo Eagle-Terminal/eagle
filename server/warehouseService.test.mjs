@@ -137,7 +137,8 @@ test('the snapshot tells the mode, the activity and the load apart', async t => 
   assert.ok(['working', 'yielding'].includes(recurring.snapshot().activity));
   await recurring.stop();
   // The whole catalog in one database is a simulation; here only the recorded end matters.
-  store.attach(db => db.exec("UPDATE warehouse_runner SET value = json_set(value, '$.state', 'complete', '$.finishedAt', 5, '$.unresolved', 2)"));
+  store.attach(db => db.exec(`UPDATE warehouse_runner SET value = json_set(value, '$.state', 'complete', '$.finishedAt', json_extract(value, '$.startedAt') + 5,
+    '$.unresolved', 2, '$.sessions', json('{"stock":"2026-12-03","crypto":"2026-12-03"}')) WHERE key LIKE 'load|%'`));
   const ended = service({ mode: 'initial' });
   ended.start();
   assert.deepEqual([ended.snapshot().activity, ended.snapshot().load.state, ended.snapshot().load.unresolved, ended.snapshot().runner.running],
@@ -147,7 +148,8 @@ test('the snapshot tells the mode, the activity and the load apart', async t => 
 });
 
 test('a missing, damaged and valid load record are told apart, and damage alone is not a suspension', async t => {
-  const valid = { id: 'initial-1', version: 'w1', state: 'complete', startedAt: 5, finishedAt: 9, unresolved: 0, pages: 3, sessions: {} };
+  const valid = { id: 'initial-1', version: 'w1', state: 'complete', startedAt: 5, finishedAt: 9, unresolved: 0, pages: 3,
+    sessions: { stock: '2026-12-02', crypto: '2026-12-02' } };
   const put = (store, value) => store.attach(db => {
     db.exec('CREATE TABLE IF NOT EXISTS warehouse_runner (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     db.prepare('INSERT OR REPLACE INTO warehouse_runner VALUES (?, ?)').run('load|initial-1|*', value);
@@ -156,11 +158,17 @@ test('a missing, damaged and valid load record are told apart, and damage alone 
   const { store, service, chartWorks } = setup(t);
   const off = service({ mode: 'off' });
   assert.deepEqual(brief(off.snapshot()), ['off', null, null, false], 'no record');
-  for (const damaged of ['{bad-json', 'null', '{}', '"x"', JSON.stringify({ ...valid, state: 'other' }), JSON.stringify({ ...valid, sessions: null })]) {
+  for (const damaged of ['', '{bad-json', 'null', '{}', '"x"', ...[{ state: 'other' }, { sessions: null }, { sessions: [] }, { pages: undefined },
+    { finishedAt: null }, { id: 'other' }].map(change => JSON.stringify({ ...valid, ...change }))]) {
     put(store, damaged);
     assert.deepEqual(brief(off.snapshot()), ['off', 'load-unread', null, true], damaged);
     assert.doesNotMatch(JSON.stringify(off.snapshot()), /bad-json/);
   }
+  put(store, JSON.stringify({ ...valid, pages: 'segredo-123' }));
+  assert.doesNotMatch(JSON.stringify(off.snapshot()), /segredo/);
+  put(store, JSON.stringify({ ...valid, note: 'segredo-123' }));
+  assert.deepEqual([off.snapshot().load.state, JSON.stringify(off.snapshot()).includes('segredo')], ['complete', false], 'only known fields leave');
+  put(store, '');
   // The maintenance does not need that record and goes on; the initial load does, and never writes over it.
   const recurring = service();
   recurring.start();
@@ -170,11 +178,28 @@ test('a missing, damaged and valid load record are told apart, and damage alone 
   await recurring.stop();
   const initial = service({ mode: 'initial' });
   initial.start();
-  assert.deepEqual(brief(initial.snapshot()), ['suspended', 'queue-unavailable', null, true]);
-  assert.equal(store.attach(db => db.prepare('SELECT value FROM warehouse_runner WHERE key = ?').get('load|initial-1|*').value), JSON.stringify({ ...valid, sessions: null }));
+  assert.deepEqual(brief(initial.snapshot()), ['suspended', 'load-unread', null, true]);
+  assert.equal(store.attach(db => db.prepare('SELECT value FROM warehouse_runner WHERE key = ?').get('load|initial-1|*').value), '');
   await chartWorks('AAPL');
   put(store, JSON.stringify(valid));
   assert.deepEqual(brief(off.snapshot()), ['off', null, 'complete', false]);
+});
+
+test('a load whose record changes under it stops at once, says why and leaves the record as it is', async t => {
+  const { store, pilot, service, market, chartWorks } = setup(t);
+  // The plan of the stocks, which the service would spread over many ticks, is already queued.
+  const planner = createWarehouseRunner({ store, pilot, capacity: () => true, initialLoad: true, availableAfterMinutes: 30 });
+  while (!planner.status().load.sessions.stock) assert.equal((await planner.tick()).status, 'planned');
+  const initial = service({ mode: 'initial' });
+  store.attach(db => db.exec("UPDATE warehouse_runner SET value = '' WHERE key LIKE 'load|%'"));
+  initial.start();
+  for (let i = 0; i < 400 && initial.snapshot().activity !== 'failed'; i++) await sleep(5);
+  const { activity, problem, load, loadUnavailable, runner } = initial.snapshot();
+  assert.deepEqual([activity, problem, load, loadUnavailable, runner.running], ['failed', 'load-unread', null, true, false]);
+  assert.equal(store.attach(db => db.prepare("SELECT value FROM warehouse_runner WHERE key LIKE 'load|%'").get().value), '');
+  assert.equal(market.calls.length, 0);
+  await initial.stop();
+  await chartWorks('AAPL');
 });
 
 test('both filesystem usage and file quota constrain maintenance, including WAL and SHM', () => {

@@ -211,6 +211,103 @@ describe('warehouse runner', () => {
     }
   });
 
+  // What the database holds besides the bars, to prove that a refused start changed nothing.
+  const contents = db => db.attach(sql => JSON.stringify(sql.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'warehouse%' AND type = 'table' ORDER BY name").all()
+    .map(({ name }) => [name, sql.prepare(`SELECT * FROM ${name}`).all()])));
+  const createTable = db => db.attach(sql => sql.exec('CREATE TABLE IF NOT EXISTS warehouse_runner (key TEXT PRIMARY KEY, value TEXT NOT NULL)'));
+  const put = (db, key, value) => db.attach(sql => sql.prepare('INSERT OR REPLACE INTO warehouse_runner VALUES (?, ?)')
+    .run(key, typeof value === 'string' ? value : JSON.stringify(value)));
+  const row = (db, key) => db.attach(sql => sql.prepare('SELECT value FROM warehouse_runner WHERE key = ?').get(key)?.value);
+  const sessions = { stock: '2026-12-02', crypto: '2026-12-02' };
+  const complete = { id: 'initial-1', version: 't1', state: 'complete', startedAt: 10, finishedAt: 30, unresolved: 0, pages: 32, sessions };
+  const active = { ...complete, state: 'active', finishedAt: null, unresolved: null, sessions: {} };
+
+  it('refuses a damaged record of the requested load before writing, retrying or asking anything', async () => {
+    const { market, db, runner } = setup({ market: { empty: ['MSFT'] } });
+    // A finished earlier load with failed tasks: a new authorization would give them other attempts.
+    runner({ initialLoad: true, symbols: undefined });
+    db.attach(sql => sql.exec("INSERT INTO warehouse_tasks (id, version, phase, symbol, market, grp, interval, series, session, rank, status, attempts, updated) VALUES ('x', 't1', 'daily-full', 'MSFT', 'stock', 'A', '1D', 's', '2026-12-02', 300, 'exhausted', 5, 1)"));
+    put(db, 'load|other|*', { ...complete, id: 'other' });
+    for (const damaged of ['', ' ', '{bad', 'null', '[]', '5',
+      ...[{ id: 'other' }, { id: 'Carga 1' }, { version: undefined }, { version: 'a|b' }, { state: 'other' }, { startedAt: '10' }, { startedAt: -1 },
+        { pages: undefined }, { pages: '32' }, { pages: -1 }, { pages: 1.5 }, { finishedAt: null }, { finishedAt: 9 }, { unresolved: null },
+        { unresolved: -1 }, { sessions: [] }, { sessions: null }, { sessions: {} }, { sessions: { stock: '2026-12-02' } },
+        { sessions: { ...sessions, forex: '2026-12-02' } }, { sessions: { ...sessions, stock: '2026-13-45' } }, { sessions: { ...sessions, stock: 5 } },
+        { adopted: 'yes' }].map(change => ({ ...complete, ...change })),
+      ...[{ finishedAt: 30 }, { unresolved: 0 }, { sessions: [] }, { pages: null }].map(change => ({ ...active, ...change }))]) {
+      put(db, 'load|initial-1|*', damaged);
+      const before = contents(db);
+      assert.throws(() => runner({ initialLoad: true, symbols: undefined }), { problem: 'load-unread' }, JSON.stringify(damaged));
+      assert.throws(() => readLoads(db), { problem: 'load-unread' }, JSON.stringify(damaged));
+      assert.equal(contents(db), before, JSON.stringify(damaged));
+    }
+    assert.equal(market.calls.length, 0);
+    // The maintenance does not depend on it, and another authorization has a record of its own.
+    assert.notEqual((await runner({ symbols: ['AAPL'] }).tick()).status, 'failed');
+    assert.equal(runner({ initialLoad: true, symbols: undefined, loadId: 'initial-2' }).status().load.id, 'initial-2');
+  });
+
+  it('creates no table at all when the record is damaged', () => {
+    const { db, runner } = setup();
+    createTable(db);
+    put(db, 'load|initial-1|*', '');
+    const before = contents(db);
+    assert.throws(() => runner({ initialLoad: true, symbols: undefined }), { problem: 'load-unread' });
+    assert.equal(contents(db), before);
+  });
+
+  it('continues or respects a valid record, of this or an earlier version, and of a subset', async () => {
+    const { market, db, runner } = setup();
+    createTable(db);
+    for (const [record, state] of [[complete, 'complete'], [active, 'running'], [{ ...active, sessions: { stock: '2026-12-02' } }, 'running'],
+      [{ ...complete, version: 'w1', unresolved: 7 }, 'complete'], [{ ...active, version: 'w2' }, 'running'],
+      [{ ...complete, unresolved: null, sessions: {}, adopted: true }, 'complete'], [{ ...complete, adopted: true }, 'complete']]) {
+      put(db, 'load|initial-1|*', record);
+      const { state: found, load } = runner({ initialLoad: true, symbols: undefined }).status();
+      assert.deepEqual([found, load], [state, record]);
+      assert.deepEqual(readLoads(db), [record]);
+      assert.equal(row(db, 'load|initial-1|*'), JSON.stringify(record));
+    }
+    // A subset has its own record and only its own markets; the load of the catalog is not touched by it.
+    const key = 'load|initial-1|["AAPL"]', own = { ...complete, sessions: { stock: '2026-12-02' } }, catalog = row(db, 'load|initial-1|*');
+    put(db, key, own);
+    const subset = runner({ initialLoad: true, symbols: ['AAPL'] });
+    assert.deepEqual([subset.status().state, subset.status().load], ['complete', own]);
+    put(db, key, { ...own, sessions });
+    assert.throws(() => runner({ initialLoad: true, symbols: ['AAPL'] }), { problem: 'load-unread' });
+    assert.equal(row(db, 'load|initial-1|*'), catalog);
+    assert.equal(market.calls.length, 0);
+  });
+
+  it('never adopts damaged markers of earlier versions', () => {
+    for (const [key, value] of [['grant|w1|crypto|*', ''], ['initial|w1|stock|*', 'x']]) {
+      const { db, runner } = setup();
+      createTable(db);
+      put(db, 'grant|w1|stock|*', '1');
+      put(db, key, value);
+      assert.throws(() => runner({ initialLoad: true, symbols: undefined }), { problem: 'load-unread' });
+      assert.equal(row(db, 'load|initial-1|*'), undefined);
+    }
+  });
+
+  it('writes its record only over the one it knows, and stops when it was changed', async () => {
+    const key = 'load|initial-1|["AAPL"]';
+    for (const other of ['', { ...active, id: 'other' }, { ...complete, sessions: { stock: '2026-12-02' } }]) {
+      const { clock, market, db, runner } = setup();
+      const worker = runner({ initialLoad: true, symbols: ['AAPL'] });
+      await drive(worker, clock, result => result.status === 'worked' && result.pages > 0);
+      put(db, key, other);
+      put(db, 'load|other|["AAPL"]', { ...complete, id: 'other', sessions: { stock: '2026-12-02' } });
+      const before = [row(db, key), row(db, 'load|other|["AAPL"]')];
+      const result = await drive(worker, clock, item => item.status === 'failed');
+      assert.deepEqual([result.error, worker.status().state, worker.status().failure], ['load-unread', 'failed', 'load-unread']);
+      const calls = market.calls.length;
+      assert.equal((await worker.tick()).status, 'failed');
+      assert.equal(market.calls.length, calls);
+      assert.deepEqual([row(db, key), row(db, 'load|other|["AAPL"]')], before);
+    }
+  });
+
   it('keeps a partly queued initial load across a restart', async () => {
     const { clock, runner } = setup();
     const settings = { queueSettings: { chunk: 2 }, symbols: ['AAPL'] };

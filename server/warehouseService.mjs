@@ -98,13 +98,14 @@ export function warehouseService({ config, store, pilot, availableAfterMinutes, 
   };
   if (!startup && config.mode !== 'off') {
     try {
-      growth = dailyGrowth(store);
+      // First, since it refuses a damaged load record before anything is written.
       runner = createWarehouseRunner({ store, pilot, log, availableAfterMinutes, initialLoad: config.mode === 'initial',
         loadId: config.loadId, capacity: safe });
+      growth = dailyGrowth(store);
     } catch (error) {
-      startup = 'queue-unavailable';
+      startup = error?.problem ?? 'queue-unavailable';
       runner = null;
-      log('Warehouse off: queue-unavailable, ' + internalCode(error));
+      log(`Warehouse off: ${startup}, ${internalCode(error)}`);
     }
   }
 
@@ -146,7 +147,7 @@ export function warehouseService({ config, store, pilot, availableAfterMinutes, 
       const reviews = store ? read(() => store.review(), 'reviews-unread') ?? [] : [];
       const unverified = store ? read(() => store.unverified().length, 'coverage-unread') ?? 0 : 0;
       const UNREAD = {};
-      const recorded = status?.load ?? (store ? read(() => readLoads(store).at(-1), 'load-unread', UNREAD) : undefined);
+      const recorded = status?.failure === 'load-unread' ? UNREAD : status?.load ?? (store ? read(() => readLoads(store).at(-1), 'load-unread', UNREAD) : undefined);
       const loadUnavailable = recorded === UNREAD;
       const problem = startup ?? status?.failure ?? unread ?? (runner && status.state === 'running' && !USABLE.has(sample.level)
         ? sample.level === 'suspend' ? 'capacity-full' : 'capacity-unread' : null);
