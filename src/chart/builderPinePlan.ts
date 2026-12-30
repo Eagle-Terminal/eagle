@@ -15,7 +15,7 @@ function override(input: BuilderPineInput, raw: string, id: number): Node | unde
       return input.options?.includes(raw) ? { id, op: 'name', name: raw, args: [] } : undefined;
     case 'color':
       if (!/^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(raw)) return;
-      return literal(raw.length === 7 ? raw + input.value.slice(7) : raw);
+      return literal(raw);
     case 'bool':
       return raw === 'true' || raw === 'false' ? literal(raw === 'true') : undefined;
     case 'int': case 'float': {

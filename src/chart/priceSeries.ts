@@ -7,10 +7,14 @@ export const isBarChart = (type: ChartType) => type === 'classicHlc' || type ===
 export const isCandleChart = (type: ChartType) => type === 'candlestick' || type === 'hollowCandles' || type === 'heikinAshi';
 export const engineSeriesType = (type: ChartType): SeriesType => type === 'heikinAshi' ? 'candlestick' : type;
 
-export function paintPriceBars(prices: readonly Datum[], layers: readonly (string | undefined)[][]): Datum[] {
+export type PriceColorLayer = { colors: (string | undefined)[]; previewOriginal?: boolean };
+
+export function paintPriceBars(prices: readonly Datum[], layers: readonly PriceColorLayer[]): Datum[] {
   return prices.map((item, index) => {
-    const color = layers.findLast(colors => colors[index] !== undefined)?.[index];
-    return color === undefined ? item : { ...item, color };
+    const layer = layers.findLast(layer => layer.colors[index] !== undefined);
+    if (!layer) return item;
+    const color = layer.colors[index];
+    return layer.previewOriginal && 'close' in item ? { ...item, color, hoverColor: item.color ?? null } : { ...item, color };
   });
 }
 
