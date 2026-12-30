@@ -29,7 +29,7 @@ type Drag = {
   x: number;
   y: number;
   dragging: boolean;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 };
 
 export function useShortcutCapacity(toolbar: RefObject<HTMLDivElement | null>) {
@@ -88,7 +88,9 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isAct
     suppressClick.current = false;
     const { pointerId, clientX: x, clientY: y } = event;
     event.currentTarget.setPointerCapture?.(pointerId);
-    const timer = setTimeout(() => {
+    // Applying a template must work even on a slow click. Moving the pointer
+    // past the drag threshold still lets the user reorder the shortcut.
+    const timer = key.startsWith('template:') ? undefined : setTimeout(() => {
       const current = drag.current;
       if (current?.pointerId === pointerId) showSlots(current, x, y);
     }, HOLD_DELAY);
