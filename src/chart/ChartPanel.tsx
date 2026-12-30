@@ -469,8 +469,9 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       const { kma } = indicator;
       if (kma) return current.results.get(indicator.id, [indicator, bars, dailyInput(indicator, daily), timeframe], () => kmaSeries(kma, bars, daily, timeframe)).map(({ key, line, data }) => ({
         id: `${indicator.id}:${key}`, data,
-        options: { color: line.color, lineWidth: indicator.width, lastValueBadge: kma.axisBadges,
-          hoverHighlight: line.type !== 'WMA', behindPrice: line.type !== 'WMA' && line.behindPrice, ...styling },
+        options: { color: line.color, lineWidth: indicator.width, ...styling,
+          lastValueBadge: kma.axisBadges ? 'hover' as const : false,
+          hoverHighlight: line.type !== 'WMA', behindPrice: line.type !== 'WMA' && line.behindPrice },
       }));
       if (indicator.kind !== 'sma' && indicator.kind !== 'ema') return [];
       const source = String(indicator.study?.source ?? 'Close').toLowerCase();

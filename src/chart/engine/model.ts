@@ -415,10 +415,11 @@ export class Pane {
   }
 
   /** Badges das séries com `lastValueBadge`: o último valor com dado até a barra `to` (a última visível). */
-  seriesBadges(to: number): Badge[] {
+  seriesBadges(to: number, hovered: Series | null | 'all' = null): Badge[] {
     const out: Badge[] = []
     for (const s of this.series) {
       if (s.options.priceScaleId !== undefined) continue
+      if (s.options.lastValueBadge === 'hover' && hovered !== 'all' && hovered !== s) continue
       const factor = this.seriesPriceFactor(s)
       if (!Number.isFinite(factor)) continue
       const badge = this.lastBadge(s, to, factor)
