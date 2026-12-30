@@ -56,7 +56,7 @@ import type { HistoryInterval, HistorySymbol, HistoryTimeframe } from './history
 import { HistoryTravel } from './historyTravel.ts';
 import { isCryptoSymbol } from './historyUniverse.ts';
 import { isIntraday, timeframeCount, timeframeInfo } from './timeframes.ts';
-import { engineSeriesType, isBarChart, isCandleChart, paintPriceBars, priceData } from './priceSeries.ts';
+import { engineSeriesType, isBarChart, isCandleChart, paintPriceBars, priceData, type PriceColorLayer } from './priceSeries.ts';
 import { chartCountdown } from './chartCountdown.ts';
 import { eventMarkers, shownEventKinds, watermarkLines } from './chartInfo.ts';
 import type { ChartCompany, ChartEvent } from './chartInfo.ts';
@@ -573,7 +573,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.technical.delete(id);
     }
     const overlays: StudyOutput[] = [];
-    const coloring: (string | undefined)[][] = [];
+    const coloring: PriceColorLayer[] = [];
     const visibleProfiles: typeof indicators = [];
     const profileReadouts = new Map<string, StudyReadout | undefined>();
     const priceFills: ReturnType<typeof resolveStudyFills> = [];
@@ -599,7 +599,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
         [indicator, bars, timeframe, dailyInput(indicator, daily), compared, indicator.kind === 'openingRange' && openingMinutes],
         () => calculateTechnical(indicator, bars, timeframe, daily, undefined, compared, openingMinutes));
       study.readout = output.readout;
-      if (output.barColors) coloring.push(output.barColors);
+      if (output.barColors) coloring.push({ colors: output.barColors, previewOriginal: !!indicator.builder });
       updateStudyLines(study.pane, study.lines, output.lines.map(line => ({
         ...line,
         data: indicator.builder?.overrideColor ? line.data.map(({ value }) => ({ value })) : line.data,

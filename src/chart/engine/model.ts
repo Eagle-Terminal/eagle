@@ -35,7 +35,8 @@ const BLOCK = 64
 function sameDatum(a: Datum, b: Datum): boolean {
   if (a === b) return true
   if ('close' in a) {
-    return 'close' in b && a.close === b.close && a.high === b.high && a.low === b.low && a.open === b.open && a.color === b.color
+    return 'close' in b && a.close === b.close && a.high === b.high && a.low === b.low && a.open === b.open &&
+      a.color === b.color && a.hoverColor === b.hoverColor
   }
   return !('close' in b) && Object.is(a.value, b.value) && a.color === b.color
 }

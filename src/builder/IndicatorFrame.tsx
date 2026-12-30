@@ -135,7 +135,7 @@ export default function IndicatorFrame({ code, header, report, projects, revisio
     if (!chart || !bars || !price.current) return;
     const colors = ['', ...layers].flatMap(id => {
       const layer = paint.get(id);
-      return layer ? [layer] : [];
+      return layer ? [{ colors: layer, previewOriginal: true }] : [];
     });
     price.current.setData(colors.length ? paintPriceBars(bars, colors) : [...bars]);
   }, [chart, bars, layers, paint]);

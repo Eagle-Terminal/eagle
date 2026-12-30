@@ -21,6 +21,8 @@ export interface OhlcDatum {
   close: number
   /** cor própria da barra (senão alta/baixa pelo fechamento contra a abertura) */
   color?: string
+  /** Cor original no hover. null usa as cores do gráfico; undefined mantém a pintura. */
+  hoverColor?: string | null
 }
 
 /** Valor de linha/área/coluna; `NaN` é um buraco. */

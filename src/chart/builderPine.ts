@@ -13,32 +13,56 @@ const empty: ReadonlyMap<string, Entry> = new Map();
 
 function entry(reply: BuilderPineReply): Entry {
   if ('error' in reply) return reply;
-  const { lines } = reply.output;
-  return { ...reply, output: { ...reply.output, readout: index => lines.map(line => ({
+  return { ...reply, output: withReadout(reply.output) };
+}
+
+function withReadout(output: Omit<StudyOutput, 'readout'>): StudyOutput {
+  return { ...output, readout: index => output.lines.map(line => ({
     label: line.options.badgeName, value: line.data[index]?.value ?? NaN,
-  })) } };
+  })) };
 }
 
 function sameScript(a: BuilderPineStudy, b: BuilderPineStudy) {
   return a.source === b.source && (a.inputs === b.inputs || JSON.stringify(a.inputs) === JSON.stringify(b.inputs));
 }
 
-// Keep existing plotted values while the last quote changes or a new candle
-// opens. A ticker switch, interval switch or prepend must never shift an old plot.
-function aligned(a: Batch, b: Batch) {
-  return a.symbol === b.symbol && a.timeframe === b.timeframe && a.utc === b.utc && a.extended === b.extended &&
-    (a.bars === b.bars || a.bars.length <= b.bars.length && a.bars.every((bar, i) => bar.time === b.bars[i].time));
+function sameMarket(a: Batch, b: Batch) {
+  return a.symbol === b.symbol && a.timeframe === b.timeframe && a.utc === b.utc && a.extended === b.extended;
 }
 
-function display(snapshot: Snapshot | undefined, batch: Batch | undefined): ReadonlyMap<string, Entry> {
-  if (!snapshot || !batch || !aligned(snapshot.batch, batch)) return empty;
+function aligned(a: Batch, b: Batch) {
+  return a.bars === b.bars || a.bars.length <= b.bars.length && a.bars.every((bar, i) => bar.time === b.bars[i].time);
+}
+
+// A history refresh can prepend or trim bars. Until the worker replies, only
+// carry over the painted candles and their lines at matching timestamps.
+export function visibleBuilderResults(snapshot: Snapshot | undefined, batch: Batch | undefined): ReadonlyMap<string, Entry> {
+  if (!snapshot || !batch || !sameMarket(snapshot.batch, batch)) return empty;
   if (snapshot.batch === batch) return snapshot.results;
+  const unchanged = aligned(snapshot.batch, batch);
+  let indices: (number | undefined)[] | undefined;
   const visible = new Map<string, Entry>();
   for (const study of batch.studies) {
     const result = snapshot.results.get(study.id);
-    if (result && snapshot.batch.studies.some(old => old.id === study.id && sameScript(study, old))) {
+    const previous = snapshot.batch.studies.find(old => old.id === study.id && old.source === study.source);
+    if (!result || !previous) continue;
+    const colors = result.output?.barColors;
+    if (unchanged && (colors || sameScript(study, previous))) {
       visible.set(study.id, result);
+      continue;
     }
+    if (!colors || !result.output) continue;
+    if (!indices) {
+      const byTime = new Map(snapshot.batch.bars.map((bar, index) => [bar.time, index]));
+      indices = batch.bars.map(bar => byTime.get(bar.time));
+      if (indices.every(index => index === undefined)) return empty;
+    }
+    const matches = indices;
+    const lines = result.output.lines.map(line => ({ ...line, data: matches.map(index =>
+      index === undefined ? { value: NaN } : line.data[index] ?? { value: NaN }) }));
+    visible.set(study.id, { overlay: result.overlay, inputs: result.inputs, output: withReadout({
+      ...result.output, lines, barColors: matches.map(index => index === undefined ? undefined : colors[index]),
+    }) });
   }
   return visible.size ? visible : empty;
 }
@@ -110,7 +134,7 @@ export function builderPineRunner(publish: (snapshot: Snapshot | undefined) => v
         return;
       }
       const prior = running;
-      if (prior && aligned(prior, batch) && batch.studies.length === prior.studies.length &&
+      if (prior && sameMarket(prior, batch) && aligned(prior, batch) && batch.studies.length === prior.studies.length &&
           batch.studies.every((study, i) => study.id === prior.studies[i].id && sameScript(study, prior.studies[i]))) {
         queued = batch;
         return;
@@ -130,5 +154,5 @@ export function useBuilderPine(studies: readonly BuilderPineStudy[], bars: Build
   const runner = useMemo(() => builderPineRunner(setSnapshot), []);
   useLayoutEffect(() => runner.terminate, [runner]);
   useLayoutEffect(() => runner.submit(batch), [batch, runner]);
-  return useMemo(() => display(snapshot, batch), [snapshot, batch]);
+  return useMemo(() => visibleBuilderResults(snapshot, batch), [snapshot, batch]);
 }

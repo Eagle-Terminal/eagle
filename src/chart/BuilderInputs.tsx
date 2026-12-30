@@ -1,5 +1,6 @@
 import { Fragment, useMemo } from 'react';
 import { Switch } from './StudyFields.tsx';
+import { ColorField } from './ColorPicker.tsx';
 import { builderPinePlan, validBuilderPineValue, type BuilderPineInput } from './builderPinePlan.ts';
 import type { BuilderIndicator } from './chartSettings.ts';
 
@@ -9,8 +10,7 @@ function Field({ item, commit }: { item: BuilderPineInput; commit: (value: strin
     {options.map(option => <option key={option} value={option}>{option || 'Chart'}</option>)}
   </select>;
   if (type === 'bool') return <Switch label={title} on={value === 'true'} change={on => commit(String(on))} />;
-  if (type === 'color') return <input type="color" aria-label={title} value={value.slice(0, 7)}
-    onChange={event => commit(event.target.value)} />;
+  if (type === 'color') return <ColorField label={title} value={value} change={commit} />;
   const numeric = type === 'int' || type === 'float';
   return <input key={value} aria-label={title} type={numeric ? 'number' : 'text'} defaultValue={value}
     min={item.min} max={item.max} step={item.step} maxLength={120}
