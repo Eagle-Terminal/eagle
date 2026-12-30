@@ -811,12 +811,12 @@ export class Chart implements Host {
   }
 
   /** Badges do painel: os fixos (último preço, cotação) e os das séries com `lastValueBadge`. */
-  private badgesOf(p: Pane) {
+  private badgesOf(p: Pane, hovered: Series | null | 'all' = this.highlighted) {
     const mode = this.scaleStyle.indicatorLabels ?? 'value'
     const label = (b: Badge): Badge[] => mode === 'none' ? [] : mode === 'name' ? [{ ...b, text: '', prefix: b.name ?? '—', prefixOnly: true, compact: false }]
       : mode === 'both' ? [{ ...b, prefix: b.name }]
         : [{ ...b, prefix: undefined }]
-    return [...p.badges.flatMap(b => b.name ? label(b) : [b]), ...p.seriesBadges(this.timeScale.visibleDataRange().to).flatMap(label)]
+    return [...p.badges.flatMap(b => b.name ? label(b) : [b]), ...p.seriesBadges(this.timeScale.visibleDataRange().to, hovered).flatMap(label)]
   }
 
   private neededAxisWidth(): number {
@@ -826,7 +826,8 @@ export class Chart implements Host {
     let w = 0
     for (const p of this.panes) {
       for (const t of p.scale.ticks()) w = Math.max(w, textWidth(ctx, f, t.label) + 2 * THEME.priceAxisPadding)
-      for (const b of this.badgesOf(p)) w = Math.max(w, badgeWidth(textWidth(ctx, f, b.text ?? p.scale.formatPrice(b.price))))
+      // Reserve space for hover labels so the plot does not move when the pointer enters a line.
+      for (const b of this.badgesOf(p, 'all')) w = Math.max(w, badgeWidth(textWidth(ctx, f, b.text ?? p.scale.formatPrice(b.price))))
     }
     return Math.max(THEME.priceAxisMinWidth, Math.ceil(w))
   }
@@ -1093,7 +1094,7 @@ export class Chart implements Host {
       for (const s of [...p.series.filter((x) => x.options.behindPrice), ...p.series.filter((x) => !x.options.behindPrice)]) {
         const y = this.seriesY(p, s)
         // destacada: a mesma linha com 1 px a mais, na mesma posição da ordem
-        const drawn = s === this.highlighted ? Object.assign(Object.create(s) as Series, { options: { ...s.options, lineWidth: s.options.lineWidth + 1 } }) : s
+        const drawn = s === this.highlighted && s.options.hoverHighlight ? Object.assign(Object.create(s) as Series, { options: { ...s.options, lineWidth: s.options.lineWidth + 1 } }) : s
         if (y) drawSeries({ ...f, y, price: y === f.y ? f.price : null, to: s.options.projected ? logicalTo : f.to }, drawn)
       }
       // marcadores, textos e tabelas em pixels CSS (todos os visíveis: o recorte cuida da faixa)
@@ -1246,7 +1247,7 @@ export class Chart implements Host {
     let best: { pane: Pane; series: Series } | null = null
     let bestD = Infinity
     for (const s of pane.series) {
-      if (highlightOnly && !s.options.hoverHighlight || !s.options.visible || s.isOhlc) continue
+      if (highlightOnly && !s.options.hoverHighlight && s.options.lastValueBadge !== 'hover' || !s.options.visible || s.isOhlc) continue
       const ordinate = this.seriesY(pane, s)
       if (!ordinate) continue
       const points: { x: number; y: number }[] = []
