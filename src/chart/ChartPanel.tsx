@@ -640,13 +640,14 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
     refreshProfiles(chart.visibleRange());
     current.price?.setMarkers([...eventMarkers(bars, timeframe, events, shownEventKinds(advanced)),
       ...overlays.flatMap(output => output.markers)]);
+    // A type switch replaces the price series even when the OHLC array and the study results are unchanged.
     if (current.price && (coloring.length || current.hasStudyBarColors)) {
       current.price.setData(coloring.length ? paintPriceBars(prices, coloring) : prices);
       current.hasStudyBarColors = coloring.length > 0;
     }
     orderStudyPanes(chart, current, indicators);
     if (visibleProfiles.length) return chart.on('range', refreshProfiles);
-  }, [chart, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes, builderResults]);
+  }, [chart, type, bars, daily, indicators, timeframe, extended, prices, events, advanced, benchmarks, openingMinutes, builderResults]);
 
   useLayoutEffect(() => {
     const current = view.current;

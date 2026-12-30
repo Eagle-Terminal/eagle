@@ -6,7 +6,9 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
-import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorLabel, indicatorVisible, newIndicator } from './chartSettings.ts';
+import { newScript, projectKey } from '../builder/scripts.ts';
+import { builderPineSession, type BuilderPineRequest } from './builderPineRuntime.ts';
+import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorLabel, indicatorVisible, newBuilderIndicator, newIndicator } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
 import { drawSeries } from './engine/render/seriesRender.ts';
@@ -40,6 +42,7 @@ type Control = {
   chart?: Chart;
   views: ChartViews;
   setSymbol: (symbol: string) => void;
+  setType: (type: ChartSettings['type']) => void;
   setTimeframe: (timeframe: Timeframe) => void;
   setSession: (session: 'Regular' | 'Extended') => void;
   setAdvanced: (patch: Record<string, number | string | boolean>) => void;
@@ -55,6 +58,7 @@ function panel(symbol: string, timeframe: Timeframe, { views = {}, session = 'Re
     const [views, setViews] = useState<ChartViews>(control.views);
     control.views = views;
     control.setSymbol = setSymbol;
+    control.setType = type => setSettings(item => ({ ...item, type }));
     control.setTimeframe = value => setSettings(item => ({ ...item, timeframe: value }));
     control.setSession = value => setSettings(item => ({ ...item, appearance: { ...item.appearance,
       advanced: { ...item.appearance.advanced, session: value } } }));
@@ -248,6 +252,36 @@ it('restores the interactive margin on screen when leaving Static at the latest 
     await settle(service);
     assert.equal(scale.rightOffset, 10);
   } finally { service.close(); }
+});
+
+it('keeps the Builder colors when switching a chart from bars to candles and back with unchanged history', async t => {
+  const service = chartService();
+  const script = newScript('Indicator', [], 'indicator("Color", overlay=true)\nbarcolor(close > open ? #00FF00 : #FF6347)');
+  const worker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  const saved = localStorage.getItem(projectKey);
+  t.after(() => {
+    if (worker) Object.defineProperty(globalThis, 'Worker', worker);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+    if (saved === null) localStorage.removeItem(projectKey);
+    else localStorage.setItem(projectKey, saved);
+    service.close();
+  });
+  localStorage.setItem(projectKey, JSON.stringify([script]));
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: class {
+    run = builderPineSession();
+    onmessage?: (event: { data: ReturnType<typeof this.run> }) => void;
+    postMessage(request: BuilderPineRequest) { queueMicrotask(() => this.onmessage?.({ data: this.run(request) })); }
+    terminate() {}
+  } });
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [newBuilderIndicator(script)] });
+  const price = () => control.chart!.panes[0].series.find(series => series.isOhlc)!;
+  const colors = price().data.map(bar => bar.color);
+  assert.ok(colors.length > 0 && colors.every(Boolean));
+  for (const type of ['candlestick', 'classicHlc', 'ohlc', 'candlestick'] as const) {
+    await act(async () => control.setType(type));
+    assert.equal(price().type, type);
+    assert.deepEqual(price().data.map(bar => bar.color), colors);
+  }
 });
 
 it('keeps the chart menu and the focus until a choice is saved', async () => {
