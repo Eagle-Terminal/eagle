@@ -116,7 +116,7 @@ O processo de `server/history-service.mjs` continua sendo o único responsável 
 
 ### Falhas isoladas dos gráficos
 
-Um valor `EAGLE_WAREHOUSE_*` inválido, capacidade ausente, ilegível ou acima de 85%, fila que não abre e erros internos repetidos (5 seguidos) suspendem somente o armazém. O serviço dos gráficos continua, o motivo aparece no Monitor como um código fixo e o registro do processo não traz valores, caminhos ou credenciais. Nenhuma carga começa sem capacidade confirmada. O banco principal ausente ou irreconhecível e as demais configurações obrigatórias continuam impedindo a inicialização.
+Um valor `EAGLE_WAREHOUSE_*` inválido, capacidade ausente, ilegível ou acima de 85%, fila que não abre e erros internos repetidos (5 seguidos) suspendem somente o armazém. O serviço dos gráficos continua, o motivo aparece no Monitor como um código fixo e o registro do processo não traz valores, caminhos ou credenciais. Nenhuma carga começa sem capacidade confirmada. Um registro de carga vazio, ilegível, incoerente ou de outro identificador suspende só a carga que o usaria, antes de qualquer gravação, e nunca é sobrescrito. O banco principal ausente ou irreconhecível e as demais configurações obrigatórias continuam impedindo a inicialização.
 
 ### Ciclo e limites
 

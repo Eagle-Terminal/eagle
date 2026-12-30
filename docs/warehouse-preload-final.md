@@ -1,10 +1,24 @@
-# EAGLE · Correções após a revisão do Codex — relatório final
+# EAGLE · Correções após as revisões do Codex — relatório final
 
-28/12/2026 · Branch local `fix/eagle-warehouse-preload` · Revisado: `123fc55` · Código final: `5b91f36`
+30/12/2026 · Branch local `fix/eagle-warehouse-preload` · Revisões: `123fc55` e `7dd4fc1` · Código final: `6b3dbc0`
 
-Os três defeitos estão corrigidos. Os três testes independentes falhavam em `123fc55` e passam agora, sem alteração neles. Nada foi feito em produção, na `main` ou na worktree do API Monitor. Nenhum provedor real foi consultado.
+O último ponto aberto, a integridade do registro de carga, está corrigido em `6b3dbc0`. As sete verificações da segunda revisão passam (antes, 2 de 7), e os três testes da primeira também, todos sem alteração. Nada foi feito em produção, na `main` ou na worktree do API Monitor. Nenhum provedor real foi consultado.
 
-## Correções
+## Integridade do registro de carga (segunda revisão)
+
+| Defeito em `7dd4fc1` | Correção |
+|---|---|
+| Registro vazio era tratado como ausente e sobrescrito por uma carga nova | Só a falta da linha conta como ausência. Qualquer valor inválido suspende a carga antes de criar tabela, gravar, reabrir tarefas ou consultar o provedor. |
+| O `id` dentro do registro decidia onde gravar, e a carga `other` perdeu os totais | O `id` precisa corresponder à chave. A gravação vai só para a chave autorizada, e só se a linha ainda for a que esta carga leu ou gravou. Se ela mudou durante a execução, o trabalhador para na gravação seguinte, sem sobrescrever. |
+| Campos ausentes ou incoerentes eram aceitos, e a falta de `pages` derrubava a tela | Todos os campos são conferidos: versão, estado, horários, contagens e sessões por mercado. |
+
+- **Coerência exigida.** Em andamento: sem fim e sem contagem final. Concluída: fim igual ou posterior ao início, contagem de tarefas sem solução e uma sessão válida para cada mercado da carga.
+- **Preservados:** retomada, carga concluída, versões anteriores da política, subconjuntos e adoção legada. A adoção já encerrada é o único caso aceito sem contagem e sem sessões. Marcas legadas danificadas não são adotadas.
+- **`off` e `recurring`:** o aviso de leitura indisponível continua, a manutenção segue e os gráficos não são afetados.
+- **Monitor:** a carga recusada aparece como suspensa com `load-unread`, não mais como fila indisponível. Só campos conhecidos e válidos saem no diagnóstico.
+- **Para prosseguir após um dano:** investigar o registro. Um novo `EAGLE_WAREHOUSE_LOAD_ID` é outra autorização e não depende dele. Enquanto houver um registro danificado, o aviso permanece em `off` e `recurring`.
+
+## Correções da primeira revisão
 
 | Commit | Defeito | Correção |
 |---|---|---|
@@ -24,13 +38,22 @@ A primeira correção resolveu também uma limitação do relatório anterior: p
 
 | Verificação | Resultado |
 |---|---|
-| Testes independentes do Codex | antes 0 de 3, depois **3 de 3** |
-| Suíte completa em `5b91f36` | **1.602 testes, 0 falhas, 0 ignorados** (398 + 513 + 291 + 400) |
+| Verificações da segunda revisão | antes 2 de 7, depois **7 de 7** |
+| Testes da primeira revisão | **3 de 3** |
+| Suíte completa em `6b3dbc0` | **1.608 testes, 0 falhas, 0 ignorados** |
 | Build, TypeScript e pacote da Vercel | aprovados, com configurações fictícias |
 | `npm run registry:check` | aprovado, 1.004 campos |
-| Integridade do SQLite nas cinco simulações | `ok` |
+| Integridade do SQLite nas cinco simulações, em `5b91f36` | `ok` |
 
-Regressões oficiais, que falham em `123fc55` nos pontos esperados:
+Regressões oficiais do registro de carga, que falham em `7dd4fc1`:
+
+- `warehouseRunner.test.mjs`: 33 formas de dano recusadas com o banco idêntico antes e depois, nenhuma tabela criada, marcas legadas danificadas e troca do registro durante a execução
+- `warehouseRunner.test.mjs`: controles de retomada, conclusão, versão anterior, adoção e subconjunto. Em `7dd4fc1` falha só a recusa final, de um subconjunto com sessão de outro mercado.
+- `warehouseService.test.mjs`: danos em `off`, `recurring` e `initial`, gráficos funcionando, nenhum dado interno exposto e parada com o motivo
+
+Dois testes desta branch mudaram: o exemplo de carga concluída passou a trazer as sessões e um fim posterior ao início, como o código sempre grava, e a carga recusada passou a exigir `load-unread`.
+
+Regressões da primeira revisão, que falham em `123fc55` nos pontos esperados:
 
 - `warehousePolicy.test.mjs`: abertura em 1m, 5m e 30m, com fim de semana, feriado, fechamento antecipado, mudança de regime, listagem recente e cripto
 - `historyNight.test.mjs`: carga fria comparada à consulta direta, em janelas reduzidas que cruzam a mudança de regime. Validação e inventário recusam a janela sem a primeira noite.
@@ -38,9 +61,11 @@ Regressões oficiais, que falham em `123fc55` nos pontos esperados:
 - `warehouseService.test.mjs`: registro ausente, seis formas de dano e registro válido
 - `WarehouseMonitor.test.tsx`: textos da tela e serviço anterior
 
-Dois testes desta branch mudaram de expectativa: a marca residual do 1m termina às 21h de 27/12, não às 4h de 28/12, e "nunca executada" passou a exigir `load: null` do serviço.
+Na primeira revisão, dois testes desta branch mudaram de expectativa: a marca residual do 1m termina às 21h de 27/12, não às 4h de 28/12, e "nunca executada" passou a exigir `load: null` do serviço.
 
 ## Estimativas, simuladas
+
+Medidas em `5b91f36` e não repetidas: `6b3dbc0` não altera planejamento, blocos, política nem consultas.
 
 | Cenário | Páginas | Duração | Espaço | Mudança |
 |---|---|---|---|---|

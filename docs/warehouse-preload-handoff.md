@@ -1,6 +1,6 @@
 # Passagem para a revisão do Codex
 
-> **Revisão final:** comece por [warehouse-preload-final.md](warehouse-preload-final.md). Commits novos: `7b1b8c7` (abertura da janela), `342433d` (migração fragmentada) e `5b91f36` (diagnóstico do Monitor).
+> **Revisão final:** comece por [warehouse-preload-final.md](warehouse-preload-final.md). Commits novos: `7b1b8c7` (abertura da janela), `342433d` (migração fragmentada), `5b91f36` (diagnóstico do Monitor) e `6b3dbc0` (integridade do registro de carga, o único ainda sem revisão).
 
 Branch local `fix/eagle-warehouse-preload` sobre `0324853`. Sem push, PR ou deploy. Contexto, números e vereditos em [warehouse-preload-report.md](warehouse-preload-report.md). Funcionamento em [warehouse.md](warehouse.md).
 
@@ -10,7 +10,7 @@ Branch local `fix/eagle-warehouse-preload` sobre `0324853`. Sem push, PR ou depl
 |---|---|
 | `aa0dedb` cobertura | `sessionEnd` e `coverEnd` em `server/historyPilot.mjs`. `confirmedSpans`, `settleUnverified` e a marcação única em `server/historyStore.mjs`. |
 | `f657f2f` identidade | `server/instrumentIdentity.mjs` inteiro. `splitIdentity` no piloto. `floorOf` e `clip` no banco. |
-| `a665002` modos | `openLoad`, `adoptLegacy`, `finishLoad` e `step` em `server/warehouseRunner.mjs`. `claim` e `progress` na fila. |
+| `a665002` modos | `createLoad`, `adoptLegacy`, `finishLoad` e `step` em `server/warehouseRunner.mjs`. `claim` e `progress` na fila. |
 | `462fdb5` isolamento | `warehouseSettings`, `activityOf` e `snapshot` em `server/warehouseService.mjs` |
 | `7b09c07` Monitor | `src/monitor/WarehouseMonitor.tsx`, `server/warehouseAdmin.mjs` |
 | `46bc81e` páginas | `keepPartial` em `fetchBars`. Ramo `WarehouseDeferred` em `execute`. `evaluateDepth` na política. |
@@ -25,6 +25,7 @@ Branch local `fix/eagle-warehouse-preload` sobre `0324853`. Sem push, PR ou depl
 6. Nenhum valor `EAGLE_WAREHOUSE_*` impede o serviço de iniciar. As demais configurações continuam impedindo.
 7. Diagnóstico e registro só trazem códigos fixos ou resultados do SQLite, nunca mensagens.
 8. Uma página recebida é gravada antes de a carga ceder a vez, e o trecho começa na barra mais antiga recebida.
+9. Um registro de carga inválido ou de outro `id` nunca é sobrescrito, e a recusa não altera nada no banco. `parseLoad`, `createLoad` e `saveLoad` em `server/warehouseRunner.mjs`.
 
 ## Mudanças persistentes
 

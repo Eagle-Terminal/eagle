@@ -30,4 +30,6 @@ Nada de produção: sem carga real, sem páginas reais da Alpaca, sem push, PR o
 
 - [x] Primeira noite da janela `7b1b8c7` · [x] Migração fragmentada `342433d` · [x] Diagnóstico do Monitor `5b91f36`
 - [x] Testes independentes 3 de 3 · [x] Suíte (1.602, 0 falhas), build e inventário · [x] Estimativas · [x] [Relatório final](warehouse-preload-final.md)
+- [x] Segunda revisão do Codex: `7b1b8c7` e `342433d` aprovados, registro de carga a corrigir
+- [x] Integridade do registro `6b3dbc0` · [x] Verificações externas 7 de 7 e 3 de 3 · [x] Suíte (1.608, 0 falhas), build e inventário
 - [ ] Revisão final do Codex
