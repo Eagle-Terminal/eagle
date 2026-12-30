@@ -74,12 +74,14 @@ describe('faster calculations give the results of the previous ones', () => {
 describe('each change redraws only its own layer', () => {
   // jsdom has no canvas: a context that only records which layers start over.
   const cleared: string[] = [];
+  const labels: string[] = [];
   const contexts = new WeakMap<HTMLCanvasElement, unknown>();
   function record(this: HTMLCanvasElement) {
     let context = contexts.get(this);
     if (!context) contexts.set(this, context = new Proxy({ canvas: this } as Record<string | symbol, unknown>, {
       get: (target, key) => key in target ? target[key] : key === 'measureText' ? () => ({ width: 10, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) :
         key === 'fillRect' && this.dataset.layer === 'background' ? (_x: number, _y: number, width: number) => { if (width === 1000) cleared.push('background'); } :
+        key === 'fillText' && this.dataset.layer === 'series' ? (text: string) => labels.push(text) :
         key === 'clearRect' ? (x: number) => { if (this.dataset.layer) cleared.push(this.dataset.layer + (x > 0 ? ' strip' : '')); } :
           typeof key === 'string' && /^(create|get)/.test(key) ? () => ({ addColorStop() {} }) : () => {},
       set: (target, key, value) => { target[key] = value; return true; },
@@ -103,6 +105,34 @@ describe('each change redraws only its own layer', () => {
     await frame();
     return { chart, pane, price, average };
   }
+
+  it('shows only the hovered average badge and leaves permanent badges visible', async () => {
+    const { chart, pane, average } = await setup();
+    const second = pane.addSeries('line', { lastValueBadge: 'hover', badgeText: () => 'Second' });
+    const permanent = pane.addSeries('line', { lastValueBadge: true, badgeText: () => 'Permanent' });
+    average.applyOptions({ lastValueBadge: 'hover', hoverHighlight: true, badgeText: () => 'First' });
+    average.setData(bars.map(() => ({ value: 100 })));
+    second.setData(bars.map(() => ({ value: 105 })));
+    permanent.setData(bars.map(() => ({ value: 110 })));
+    const badges = async () => {
+      labels.length = 0;
+      await frame();
+      return labels.filter(label => ['First', 'Second', 'Permanent'].includes(label)).sort();
+    };
+    try {
+      assert.deepEqual(await badges(), ['Permanent']);
+      const x = chart.timeScale.indexToX(290);
+      chart.setCrosshair({ x, y: pane.priceToY(100) });
+      assert.deepEqual(await badges(), ['First', 'Permanent']);
+      chart.setCrosshair({ x, y: pane.priceToY(105) });
+      assert.deepEqual(await badges(), ['Permanent', 'Second']);
+      chart.setCrosshair(null);
+      assert.deepEqual(await badges(), ['Permanent']);
+      average.applyOptions({ lastValueBadge: false });
+      chart.setCrosshair({ x, y: pane.priceToY(100) });
+      assert.deepEqual(await badges(), ['Permanent']);
+    } finally { chart.destroy(); }
+  });
 
   it('the crosshair and the drawings leave the candles, the background and each other alone', async () => {
     const { chart } = await setup();

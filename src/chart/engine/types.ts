@@ -71,7 +71,7 @@ export interface SeriesOptions {
    * badge na escala com o último valor visível, na cor da série (médias, RS…); acompanha a ponta da
    * linha ao rolar e com os dados ao vivo, e se empilha com os outros badges do painel
    */
-  lastValueBadge: boolean
+  lastValueBadge: boolean | 'hover'
   /**
    * Linha: com o cursor a até metade do traço + 5 px, a linha inteira ganha 1 px (protótipo nosso;
    * o MarketSurge engrossa a média de 1 para 2 px com o cursor a ~12 px).
