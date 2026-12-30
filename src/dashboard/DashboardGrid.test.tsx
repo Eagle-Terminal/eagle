@@ -1278,6 +1278,32 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(savedDash.marketData!.linkSymbols!.red, 'NVDA');
   });
 
+  it('aplica LR no primeiro clique mesmo com uma pausa antes de soltar e mantém o arraste por movimento', async () => {
+    const { DEFAULT_CHART } = await import('../chart/chartSettings.ts');
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const { type, indicators, appearance } = DEFAULT_CHART;
+    state.chartLibrary = { favorites: ['template:linda'], templates: [
+      { id: 'linda', name: 'LR', settings: { type, indicators, appearance }, timeframe: '1W' },
+    ] };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    seedSymbol('AAPL');
+    const grid = await open();
+    const toolbar = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    setBox(toolbar, 400, 21);
+    const shortcut = byLabel('LR', toolbar);
+    await pointer(shortcut, 'pointerdown', 67, 10);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    await pointer(shortcut, 'pointerup', 67, 10);
+    await dispatch(shortcut, new window.MouseEvent('click', { bubbles: true, detail: 1 }));
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
+    assert.equal(allByLabel('Chart tools', grid).length, 0);
+    await pointer(shortcut, 'pointerdown', 67, 10);
+    await pointer(shortcut, 'pointermove', 148, 10);
+    await pointer(shortcut, 'pointerup', 148, 10);
+    assert.equal(shortcut.style.gridColumn, '6');
+  });
+
   it('salva as posições dos atalhos do Chart e mantém as vagas entre eles', async t => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);

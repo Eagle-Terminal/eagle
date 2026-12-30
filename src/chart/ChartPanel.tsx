@@ -1500,12 +1500,19 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     const timeframe = template.timeframe ?? settings.timeframe;
     const view: SavedChartView | undefined = template.view && { symbol: template.symbol ?? symbol ?? '', interval: timeframe, follow: true,
       bars: template.view.bars, offset: template.view.offset, from: 0, to: 0 };
+    // A deferred save from a previous gesture must not overwrite this template's window.
+    if (view && timeframe === settings.timeframe) {
+      clearTimeout(viewing.current.pending);
+      viewing.current.pending = 0;
+      pendingViewSave.current = undefined;
+    }
     if (view && `${template.symbol ?? symbol ?? ''}|${timeframe}` === seriesId) {
       // Same series: the template's window applies now.
       placement.current.target = view;
       placement.current.saved = undefined;
+      placement.current.switchTo = undefined;
       setUserView(undefined);
-      if (chart) restoreView(chart, view);
+      if (chart && !chart.viewportLocked) restoreView(chart, view);
       localWrites.current[view.interval] = view;
       saveView?.(view);
     } else templateView.current = view ? { timeframe, view } : null;
