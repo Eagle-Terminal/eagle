@@ -1731,8 +1731,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
           const point = { x: event.clientX, y: event.clientY };
           if (hit.kind === 'plot' && !chart.hitPrimitive(x - chart.plotLeft, y)) {
             const series = chart.seriesAt(x - chart.plotLeft, y)?.series;
-            const study = [...studySeries].find(([, source]) =>
-              source.pane === hit.pane && hit.pane !== chart.drawings.pane || series && source.series.includes(series));
+            const study = series && [...studySeries].find(([, source]) => source.series.includes(series));
             if (study) {
               setContext(undefined);
               setMenu({ kind: 'indicator', anchor: chart.el, point, id: study[0] });
@@ -1813,12 +1812,13 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       </section>
     </div>
     {context && chart && <ChartContextMenu request={context} chart={chart} settings={settings} change={update}
-      open={kind => setMenu({ kind: kind === 'tree' ? 'picker' : kind, anchor: context.anchor,
-        section: kind === 'tree' ? 'Drawings tree' : undefined })}
+      open={section => setMenu(section === 'Settings'
+        ? { kind: 'settings', anchor: context.anchor, point: context.point }
+        : { kind: 'picker', anchor: context.anchor, point: context.point, section })}
       onClose={() => setContext(undefined)} />}
     {menu?.kind === 'picker' && <ChartPicker key={menu.section ?? 'Indicators'} initialSection={menu.section} builderResults={builderResults}
       openPublicLibrary={openPublicLibrary && (() => { close(); openPublicLibrary(); })}
-      anchor={menu.anchor} shortcuts={shortcuts} library={library}
+      anchor={menu.anchor} point={menu.point} shortcuts={shortcuts} library={library}
       toggleFavorite={toggleFavorite} favorited={isFavorite} active={activeShortcut} settings={settings} symbol={symbol} deleteTimeframe={deleteTimeframe} openIndicator={openIndicator}
       templates={{ save: saveTemplate, update: (id, options) => updateTemplate(id, item => ({ ...item, ...options })),
         overwrite: id => updateTemplate(id, item => {
@@ -1847,7 +1847,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
       close();
       openEditor(id);
     }} />}
-    {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} settings={settings} change={update} continuous={cryptoPair}
+    {menu?.kind === 'settings' && <ChartSettingsMenu anchor={menu.anchor} point={menu.point} settings={settings} change={update} continuous={cryptoPair}
       symbol={metricSymbol} fundamentals={metricSymbol ? fundamentals : undefined}
       localValues={new Set(Object.keys(dataValues ?? {}).filter(id => isDailyPoint(id) && Number.isFinite(dataValues?.[id])))}
       applyToDashboard={applyToDashboard} syncSettings={syncSettings} setSync={setSync} wingSettings={wingSettings}

@@ -2,6 +2,11 @@ import { ActionMenu } from '../ActionMenu.tsx';
 import type { MenuAnchor } from '../ActionMenu.tsx';
 import type { Chart, GridMode } from './engine/index.ts';
 import type { ChartSettings } from './chartSettings.ts';
+import { CHART_TOOL_SECTIONS, type PickerSection } from './ChartMenus.tsx';
+
+const toolIcons: Record<PickerSection, string> = {
+  Indicators: 'ƒ', Templates: '▦', Drawings: '✎', 'Chart Types': '▥', Timeframes: '◷', 'Drawings tree': '▤',
+};
 
 export type ChartContext = MenuAnchor<HTMLElement> & {
   region: Extract<ReturnType<Chart['region']>, { kind: 'plot' | 'timeAxis' | 'priceAxis' | 'leftAxis' }>;
@@ -10,7 +15,7 @@ export type ChartContext = MenuAnchor<HTMLElement> & {
 export function ChartContextMenu({ request, chart, settings, change, open, onClose }: {
   request: ChartContext; chart: Chart; settings: ChartSettings;
   change: (patch: (current: ChartSettings) => ChartSettings) => void;
-  open: (menu: 'picker' | 'settings' | 'tree') => void; onClose: () => void;
+  open: (section: PickerSection | 'Settings') => void; onClose: () => void;
 }) {
   const { region, anchor, point } = request;
   function item(label: string, icon: string, run: () => void, checked?: boolean) {
@@ -51,11 +56,9 @@ export function ChartContextMenu({ request, chart, settings, change, open, onClo
       {item('Year / Month / Week', '▤', () => setGrid('periods'), gridMode === 'periods')}
       {item('No grid', '⊘', () => setGrid('none'), gridMode === 'none')}
     </> : <>
-      {!settings.staticMode && item('Reset view', '↻', () => chart.resetView())}
-      {item('Add indicators and drawings', '+', () => open('picker'))}
-      {item('Drawings tree', '▤', () => open('tree'))}
+      {CHART_TOOL_SECTIONS.map(section => item(section, toolIcons[section], () => open(section)))}
       <hr className="action-menu-divider" />
-      {item('Settings', '⚙︎', () => open('settings'))}
+      {item('Settings', '⚙︎', () => open('Settings'))}
     </>}
   </ActionMenu>;
 }
