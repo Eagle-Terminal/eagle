@@ -234,8 +234,8 @@ export class Pane {
   constructor(host: Host, options: Partial<PaneOptions> = {}) {
     this.host = host
     this.options = { ...PANE_DEFAULTS, ...options }
-    const { marginTop, marginBottom, marginTopPx, format, precision } = this.options
-    this.scale = new PriceScale({ marginTop, marginBottom, marginTopPx, format, precision })
+    const { marginTop, marginBottom, marginTopPx, marginLimitPx, format, precision } = this.options
+    this.scale = new PriceScale({ marginTop, marginBottom, marginTopPx, marginLimitPx, format, precision })
   }
 
   addSeries(type: SeriesType, options: Partial<SeriesOptions> = {}, index = this.series.length): Series {
@@ -317,8 +317,8 @@ export class Pane {
   leftScale(id: string): PriceScale {
     let scale = this.leftScaleMap.get(id)
     if (!scale) {
-      const { marginTop, marginBottom, marginTopPx, precision } = this.options
-      scale = new PriceScale({ marginTop, marginBottom, marginTopPx, format: 'price', precision })
+      const { marginTop, marginBottom, marginTopPx, marginLimitPx, precision } = this.options
+      scale = new PriceScale({ marginTop, marginBottom, marginTopPx, marginLimitPx, format: 'price', precision })
       this.leftScaleMap.set(id, scale)
     }
     return scale
@@ -354,12 +354,14 @@ export class Pane {
   }
 
   /** Margens do auto-ajuste em fração da altura (0,07 = 7%); valem a partir do próximo quadro. */
-  setMargins(marginTop: number, marginBottom: number): void {
-    if (marginTop === this.options.marginTop && marginBottom === this.options.marginBottom) return
+  setMargins(marginTop: number, marginBottom: number, marginLimitPx?: number): void {
+    if (marginTop === this.options.marginTop && marginBottom === this.options.marginBottom &&
+        marginLimitPx === this.options.marginLimitPx) return
     this.options.marginTop = marginTop
     this.options.marginBottom = marginBottom
-    this.scale.setMargins(marginTop, marginBottom)
-    for (const scale of this.leftScaleMap.values()) scale.setMargins(marginTop, marginBottom)
+    this.options.marginLimitPx = marginLimitPx
+    this.scale.setMargins(marginTop, marginBottom, marginLimitPx)
+    for (const scale of this.leftScaleMap.values()) scale.setMargins(marginTop, marginBottom, marginLimitPx)
     this.host.invalidate('all')
   }
 

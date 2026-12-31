@@ -10,7 +10,7 @@ const SLIDERS: Record<string, string> = {
 import type { StudyField } from './technicalCatalog.ts';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
+import { DEFAULT_RS_OFFSET, kmaLines, MA_SOURCES, MA_TYPES, RS_BENCHMARKS, RS_PERIODS } from './studySettings.ts';
 import type { AverageLine, KmaSettings, RsSettings } from './studySettings.ts';
 
 export function PeriodInput({ period, onChange }: { period: number; onChange: (period: number) => void }) {
@@ -75,7 +75,7 @@ export function RsFields({ settings, change }: { settings: RsSettings; change: (
       const months = RS_PERIODS.find(item => item === Number(event.target.value));
       if (months) change({ ...settings, months });
     }}>{RS_PERIODS.map(item => <option key={item} value={item}>{item}M</option>)}</select></label>
-    <StudySettingField field={{ key: 'offset', label: 'Vertical offset (px)', type: 'number', initial: 30, min: 0, max: 200, step: 1 }}
+    <StudySettingField field={{ key: 'offset', label: 'Vertical offset (px)', type: 'number', initial: DEFAULT_RS_OFFSET, min: 0, max: 200, step: 1 }}
       value={settings.offset} change={offset => change({ ...settings, offset: Number(offset) })} />
     {settings.averages.map((line, index) => <AverageEditor key={index} name={`MA ${index + 1}`} value={line} hideColor change={patch => {
       const averages: RsSettings['averages'] = [...settings.averages];

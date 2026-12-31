@@ -63,6 +63,7 @@ import type { ChartCompany, ChartEvent } from './chartInfo.ts';
 import type { ApplySection } from './chartAppearance.ts';
 import { kmaSeries, updateRsSeries } from './studies.ts';
 import type { RsSeries } from './studies.ts';
+import { DEFAULT_RS_OFFSET } from './studySettings.ts';
 import { dailyInput, sameBars, StudyResults } from './studyResults.ts';
 import { DEFAULT_OPENING_RANGE_SESSIONS, seriesOverlayHasLayer, technicalDefinition } from './technicalCatalog.ts';
 import { calculateTechnical, resolveStudyFills, updateStudyLines } from './technicalStudies.ts';
@@ -510,7 +511,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       if (!rs || !activeRs.has(id)) continue;
       let study = current.relativeStrength.get(id);
       if (!study) {
-        const pane = chart.addPane({ ratio: 1.25, minHeight: 0.1, marginTop: 0.13, marginBottom: 0.13 });
+        const pane = chart.addPane({ ratio: 1.25, minHeight: 0.1 });
         study = { pane, line: pane.addSeries('line', { hoverHighlight: true, lastValueBadge: true }),
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
@@ -520,8 +521,8 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       const drawn = study;
       current.results.get(id, [indicator, bars, benchmark, drawn, timeframe, rsMinutes, rsThrough], () => updateRsSeries(drawn, rs, bars, benchmark, color, width,
         rsMinutes ? { step: rsMinutes * 60, benchStep: intradayMinutes(intradayBase(timeframe as IntradayTimeframe)) * 60, through: rsThrough } : undefined));
-      const offset = Math.min(0.35, (rs.offset ?? 30) / Math.max(100, chart.el.clientHeight * 0.2));
-      study.pane.setMargins(offset, offset);
+      // The RS panel can be much shorter than the chart, especially with other studies open.
+      study.pane.setMargins(0.12, 0.12, rs.offset ?? DEFAULT_RS_OFFSET);
       for (const series of [study.line, study.first, study.second]) series.applyOptions(studyLineOptions(indicator));
     }
     const volume = indicators.find(indicator => indicator.kind === 'volume');

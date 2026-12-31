@@ -105,6 +105,7 @@ export interface PaneOptions {
   ratio: number
   marginTop: number
   marginBottom: number
+  marginLimitPx?: number
   /** espaço fixo em px acima da margem de cima */
   marginTopPx: number
   format: 'price' | 'volume'

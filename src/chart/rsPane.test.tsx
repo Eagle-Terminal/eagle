@@ -56,6 +56,27 @@ describe('o painel da linha de RS', () => {
     service.close();
   });
 
+  it('mantém a linha de RS legível em um painel curto e ao redimensionar, sem mudar a escala manual', async () => {
+    const service = chartService();
+    const chart = await openWithRs(service);
+    const rs = chart.panes[0];
+    const { from, to } = chart.timeScale.visibleDataRange();
+    const range = rs.series[0].minMax(from, to)!;
+    const span = () => Math.abs(rs.priceToY(range.max) - rs.priceToY(range.min));
+    assert.ok(span() >= rs.height * 0.76);
+    rs.scale.stretch(0.8);
+    const manual = rs.scale.signature();
+    rs.scale.fit(range.min, range.max);
+    assert.equal(rs.scale.signature(), manual);
+    rs.scale.setAutoScale(true);
+    for (const height of [50, 100, 160]) {
+      rs.scale.setHeight(height);
+      rs.scale.fit(range.min, range.max);
+      assert.ok(Math.abs(span() - (height - 2 * Math.min(height * 0.12, 8))) < 0.001);
+    }
+    service.close();
+  });
+
   it('continua acima do preço quando o benchmark não cobre a janela, com o aviso no lugar da linha', async () => {
     // O SPY só tem barras a partir de 20 de novembro; o gráfico começa em setembro.
     const service = chartService({ market: { listed: { SPY: '2026-11-20' } } });
