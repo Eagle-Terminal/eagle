@@ -1,6 +1,6 @@
 import { initialWorkspace, type Workspace } from '../workspace.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
-import { hydrateWorkspace, LocalDependencyError, projectWorkspace } from './workspaceProjection.ts';
+import { hydrateWorkspace, LocalDependencyError, projectWorkspace, upgradeWorkspaceDocuments } from './workspaceProjection.ts';
 import { mergeNavigation } from './workspaceNavigation.ts';
 import { isSyncUUID, isWorkspaceKey, stableJson } from './workspaceProtocol.ts';
 import type { SyncScope, WorkspaceBase, WorkspaceDelta, WorkspaceDocuments, WorkspacePage, WorkspaceStore,
@@ -78,6 +78,7 @@ function addsDuplicateNames(current: Workspace, next: Workspace) {
 export interface SyncCodec<T = Workspace> {
   scope: SyncScope;
   project(state: T): WorkspaceDocuments;
+  upgrade?(documents: WorkspaceDocuments): WorkspaceDocuments;
   empty(): T;
   invalidMerge?(current: T, next: T): boolean;
   recovery(state: T): string;
@@ -93,6 +94,7 @@ export const dashboardCodec: SyncCodec = {
   recovery: serializeWorkspace,
   invalidMerge: addsDuplicateNames,
   project: projectWorkspace,
+  upgrade: upgradeWorkspaceDocuments,
   hydrate: hydrateWorkspace,
   validate: (_state, documents) => { hydrateWorkspace(initialWorkspace(), documents); },
   combine(base, mine, theirs) {
@@ -221,16 +223,19 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
       seen.whole === prompt.whole && same(seen.keys, prompt.keys) ? decision.choice : undefined;
   };
 
+  // Compare catalogs in the same schema; send the delta against the actual
+  // remote revision so old per-page copies are removed in the same write.
+  const incoming = codec.upgrade?.(remote.documents) ?? remote.documents;
   let target = local;
   let whole: Collision | undefined;
-  if (rev && !same(local, remote.documents)) {
+  if (rev && !same(local, incoming)) {
     const plan: MergePlan = initial
-      ? (empty ? { target: remote.documents } : { whole: true })
-      : mergePlan(base.documents, local, remote.documents, state, codec);
+      ? (empty ? { target: incoming } : { whole: true })
+      : mergePlan(codec.upgrade?.(base.documents) ?? base.documents, local, incoming, state, codec);
     if ('target' in plan) target = plan.target;
     else if ('whole' in plan) {
       whole = collision([scope], true);
-      target = choose(whole) === 'local' ? local : remote.documents;
+      target = choose(whole) === 'local' ? local : incoming;
     } else {
       const prompt = collision(plan.keys, false);
       const choice = choose(prompt);
@@ -246,7 +251,7 @@ export async function exchangeResources<T>(accountId: string, replica: Replica<T
     try { next = hydrate(state, target); }
     catch (error) {
       if (!(error instanceof LocalDependencyError)) throw error;
-      if (!initial && !decision && same(target, remote.documents)) {
+      if (!initial && !decision && same(target, incoming)) {
         const linked = await replica.resolveLinked?.(state, expected, remote);
         if (linked) return linked;
       }

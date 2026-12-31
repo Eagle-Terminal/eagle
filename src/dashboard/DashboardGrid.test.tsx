@@ -1745,7 +1745,7 @@ describe('grade do dashboard no Eagle', () => {
     await enterValue(byLabel('App name', builder), 'PRICE_RATIO');
     await click(keylessButton('Save', byLabel('Save script')));
     assert.match(builder.textContent ?? '', /Saved to the dashboard Screener/);
-    const workspace: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const workspace: Workspace = parseWorkspace(localStorage.getItem(storageKey)!)!;
     assert.equal(workspace.looseDashboards.find(item => item.id === dashboardId)?.marketData?.customWatchMetrics?.PRICE_RATIO, 'PRICE / MA200');
     await click(keylessButton('Grid Test', byLabel('Main navigation')));
     await click(byLabel('Apps', byLabel('Toolbar controls')));
@@ -2176,7 +2176,7 @@ describe('painéis de Markets', () => {
 
   it('move watchlists e copia pastas com suas listas pelo seletor de destino', async () => {
     seedMarkets();
-    const saved = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const saved = parseWorkspace(localStorage.getItem(storageKey)!)!;
     const data = saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
     data.folders.push({ id: 'testing-folder', name: 'Testing folder' });
     data.lists.push({ id: 'testing-list', name: 'Testing list', folderId: 'testing-folder', symbols: ['ORBX'] });
@@ -2196,7 +2196,7 @@ describe('painéis de Markets', () => {
     await transfer('Testing list', 'Copy', 'folder:universe');
     await transfer('Testing list', 'Move', 'folder:my-watchlists');
     await transfer('Testing folder', 'Move', 'folder:my-watchlists');
-    const result = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const result = parseWorkspace(localStorage.getItem(storageKey)!)!;
     const updated = result.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
     const copy = updated.folders.find(folder => folder.name === 'Testing folder' && folder.id !== 'testing-folder')!;
     assert.equal(copy.parentId, 'favorite-watchlists');
@@ -2961,7 +2961,7 @@ describe('painéis de Markets', () => {
     await click(watchlistColor);
     await click(byLabel('Red', byLabel('Folder colors', restored)));
     assert.equal(watchlistColor.getAttribute('data-flag'), 'red');
-    const savedWorkspace = JSON.parse(localStorage.getItem(storageKey)!) as Workspace;
+    const savedWorkspace = parseWorkspace(localStorage.getItem(storageKey)!)!;
     const savedMarket = savedWorkspace.folders.find(folder => folder.name === 'Markets')?.dashboards[0].marketData;
     assert.equal(savedMarket?.lists.find(list => list.name === 'Favoritas')?.color, 'red');
     await click(byLabel('Options for Universe', universeFolder));
@@ -3195,8 +3195,8 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Delete folder', byLabel('Watchlist options', restored)));
     await click(keylessButton('Delete', byLabel('Confirm deletion of Temporary folder', restored)));
     assert.ok(byLabel('2 assets in Universe', restored));
-    const saved = JSON.parse(localStorage.getItem(storageKey)!);
-    const prefs = saved.folders.find((item: { name: string }) => item.name === 'Markets').dashboards[0].marketData;
+    const saved = parseWorkspace(localStorage.getItem(storageKey)!)!;
+    const prefs = saved.folders.find(item => item.name === 'Markets')!.dashboards[0].marketData!;
     assert.equal(prefs.treeOnRight, true);
     assert.deepEqual(prefs.folders.map((item: { name: string }) => item.name), ['Favorites', 'Universe', 'My watchlists']);
     assert.deepEqual(prefs.lists.map((list: { name: string; folderId: string | null }) => [list.name, list.folderId]),
@@ -3218,7 +3218,7 @@ describe('painéis de Markets', () => {
     await render(<App />);
     const restored = byLabel('Panels for Markets');
     assert.ok(keylessButton('Universe (copy)', restored));
-    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const saved: Workspace = parseWorkspace(localStorage.getItem(storageKey)!)!;
     const data = saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData!;
     const original = data.folders.find(folder => folder.name === 'Universe')!;
     const copy = data.folders.find(folder => folder.name === 'Universe (copy)')!;
@@ -3657,7 +3657,7 @@ describe('painéis de Markets', () => {
     await click(keylessButton('Add', dialog));
     const table = byLabel('Watchlist assets', grid);
     assert.deepEqual([...table.querySelectorAll('tbody th')].map(row => row.textContent), ['ORBX']);
-    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const saved: Workspace = parseWorkspace(localStorage.getItem(storageKey)!)!;
     const list = saved.folders.find(folder => folder.id === markets.id)!.dashboards[0].marketData!.lists.find(item => item.id === 'favorites')!;
     assert.deepEqual(list.symbols, ['NRTX', 'ORBX', 'VELX']);
     assert.equal(list.screen?.condition, condition);
@@ -3711,7 +3711,7 @@ describe('painéis de Markets', () => {
     assert.equal(columnsDate.value, past);
     await enterValue(columnsDate, columnsDate.max);
     assert.equal(byLabel('2 assets in Universe', restored).textContent, '2');
-    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    const saved: Workspace = parseWorkspace(localStorage.getItem(storageKey)!)!;
     assert.deepEqual(saved.folders.find(folder => folder.name === 'Markets')!.dashboards[0].marketData?.lists[0].history?.[columnsDate.max], ['ORBX', 'NRTX']);
   });
 });

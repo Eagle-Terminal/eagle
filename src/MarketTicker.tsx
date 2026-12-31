@@ -4,32 +4,26 @@ import type { MenuAnchor } from './ActionMenu.tsx';
 import { tickerSpeeds } from './appearance.ts';
 import type { TickerSettings } from './appearance.ts';
 import { DEFAULT_MARKET, UNIVERSE_WATCHLIST_ID, watchFolderPath, watchSymbolsFor } from './dashboard/marketData.ts';
-import { MARKETS_DASHBOARD_ID } from './workspace.ts';
 import type { LocatedDashboard } from './workspace.ts';
 
 const price = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const change = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function MarketTicker({ dashboard, dashboards, onChange }: {
-  dashboard: LocatedDashboard; dashboards: LocatedDashboard[]; onChange: (changes: Partial<TickerSettings>) => void;
+export function MarketTicker({ dashboard, onChange }: {
+  dashboard: LocatedDashboard; onChange: (changes: Partial<TickerSettings>) => void;
 }) {
   const settings = dashboard.ticker;
   const [menu, setMenu] = useState<MenuAnchor<HTMLDivElement>>();
   const bar = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLUListElement>(null);
   const [measurement, setMeasurement] = useState({ repeats: 1, duration: 0 });
-  const sources = dashboards.flatMap(item => {
-    const data = item.marketData ?? (item.id === MARKETS_DASHBOARD_ID ? DEFAULT_MARKET : undefined);
-    return data ? data.lists.map(list => ({
-      dashboardId: item.id, listId: list.id, data,
-      name: [item.name, ...watchFolderPath(data.folders, list.folderId).map(folder => folder.name), list.name].join(' · '),
-    })) : [];
-  });
-  const source = settings?.source;
-  const selected = sources.find(item => item.dashboardId === source?.dashboardId && item.listId === source.listId);
-  const fallback = sources.find(item => item.dashboardId === dashboard.id && item.listId === UNIVERSE_WATCHLIST_ID)
-    ?? sources.find(item => item.dashboardId === MARKETS_DASHBOARD_ID && item.listId === UNIVERSE_WATCHLIST_ID) ?? sources[0];
-  const active = selected ?? fallback;
+  const data = dashboard.marketData ?? DEFAULT_MARKET;
+  const sources = data.lists.map(list => ({
+    dashboardId: dashboard.id, listId: list.id, data,
+    name: [...watchFolderPath(data.folders, list.folderId).map(folder => folder.name), list.name].join(' · '),
+  }));
+  const selected = sources.find(item => item.listId === settings?.source?.listId);
+  const active = selected ?? sources.find(item => item.listId === UNIVERSE_WATCHLIST_ID) ?? sources[0];
   const symbols = active ? watchSymbolsFor(active.data, { kind: 'list', id: active.listId }) : [];
   const speed = settings?.speed ?? 'slow';
 
