@@ -19,6 +19,8 @@ import type { DashboardPreference, DashboardPreferences, PreferenceScope } from 
 import { APP_CATALOG, APP_SECTIONS, CATALOG_SECTIONS, catalogSectionApps, MAX_PANEL_SOURCE } from './dashboard/catalog.ts';
 import type { CatalogEntry, CatalogInsertion, CatalogPreferences, CatalogSection } from './dashboard/catalog.ts';
 import { restoreBuilderFields } from './dashboard/workspaceCompatibility.ts';
+import { accountKeys, accountMarket, accountView, migrateAccountMarket, withAccountMarket } from './dashboard/accountMarket.ts';
+import type { AccountMarket } from './dashboard/accountMarket.ts';
 import { copyAppearanceSection, DEFAULT_CHART, DEFAULT_CHART_LIBRARY, validChartLibrary, validChartSettings, withDefaultActions } from './chart/chartSettings.ts';
 import { isApplySection } from './chart/chartAppearance.ts';
 import { validChartView, validChartViews } from './chart/chartView.ts';
@@ -164,6 +166,7 @@ export type Workspace = {
   version: 4;
   folders: Folder[];
   looseDashboards: Dashboard[];
+  accountMarket?: AccountMarket;
   chartLibrary?: ChartLibrary;
   catalogApps?: CatalogEntry[];
   catalogPreferences?: CatalogPreferences;
@@ -586,9 +589,7 @@ function initializeWatchlists(panels: DashboardPanel[], source: MarketData) {
   let changed = false;
   const next = panels.map(panel => {
     if (panel.kind !== 'watchlist') return panel;
-    /* A watchlist de uma asa nunca é a principal da página nem divide o estado dela:
-       a lista escolhida na asa é só da asa. Sem estado próprio ela escreveria na
-       watchlist da página, que foi o bug de fechar a lateral de uma e fechar a outra. */
+    // A asa usa o catálogo da conta, com seleção e lateral próprias.
     const primary = !panel.wing && first;
     if (!panel.wing) first = false;
     if (primary || panel.watchlist) return panel;
@@ -987,7 +988,8 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
       const dashboards = dashboardGroup(state, action.folderId);
       const name = action.name.trim();
       if (!dashboards || !validName(name) || hasName(dashboards, name) || identityExists(state, action.id)) return state;
-      const updated = updateDashboards(state, action.folderId, [...dashboards, { id: action.id, name, bookmarked: false }]);
+      const page = { id: action.id, name, bookmarked: false, ...(state.accountMarket && { marketData: state.accountMarket }) };
+      const updated = updateDashboards(state, action.folderId, [...dashboards, page]);
       return { ...closeSettings(updated), activeDashboardId: action.id };
     }
     case 'set-dashboard-ticker':
@@ -1050,17 +1052,19 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
         return replace({ ...dashboard, [flag]: true, [order]: nextPinOrder(state) });
       }
       if (action.type === 'update-market-data') {
-        const shared = dashboard.marketData ?? DEFAULT_MARKET;
+        const shared = state.accountMarket ? accountView(dashboard.marketData ?? DEFAULT_MARKET, state.accountMarket) : dashboard.marketData ?? DEFAULT_MARKET;
         const panel = dashboard.panels?.find(item => item.kind === 'watchlist' && item.id === action.watchlistPanelId);
         if (action.watchlistPanelId !== undefined && !panel) return state;
         const current = panel?.watchlist ? { ...shared, ...watchlistState(panel.watchlist), symbol: panel.watchlistSelection ?? undefined } : shared;
         const marketData = action.update(current);
         if (marketData === current || !validMarketData(marketData)) return state;
-        if (panel?.watchlist) {
-          return replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel
-            ? { ...panel, watchlist: watchlistState(marketData) } : item) });
-        }
-        const updated = replace({ ...dashboard, marketData });
+        const changed = panel?.watchlist
+          ? replace({ ...dashboard, panels: dashboard.panels!.map(item => item === panel
+            ? { ...panel, watchlist: watchlistState(marketData) } : item) })
+          : replace({ ...dashboard, marketData });
+        const updated = accountKeys.some(key => marketData[key] !== current[key])
+          ? withAccountMarket(changed, accountMarket(marketData)) : changed;
+        if (panel?.watchlist) return updated;
         const captured = checkAssetAlerts(state.assetAlerts ?? [], state.assetAlertTriggers ?? [], current.watchMetrics, marketData.watchMetrics, Date.now());
         return captured ? { ...updated, assetAlerts: captured.alerts, assetAlertTriggers: captured.history } : updated;
       }
@@ -1277,7 +1281,7 @@ export function workspaceReducer(state: Workspace, action: Action): Workspace {
           if (panel.kind === 'separator') return { ...layout, separatorOrientation: panel.separatorOrientation, separatorBetween: panel.separatorBetween };
           return layout;
         });
-        return validPanels(panels) ? replace({ ...dashboard, panels: initializeWatchlists(panels, DEFAULT_MARKET) }) : state;
+        return validPanels(panels) ? replace({ ...dashboard, panels: initializeWatchlists(panels, dashboard.marketData ?? DEFAULT_MARKET) }) : state;
       }
       if (isFixedDashboard(dashboard.id)) return state;
       if (action.type === 'toggle-dashboard-separator') {
@@ -1434,7 +1438,14 @@ export function parseWorkspace(value: string): Workspace | null {
     if (!Array.isArray(saved?.folders)) return null;
     const state = saved.version === 1 ? upgradeLegacyWorkspace(saved) : saved;
     if (state?.version !== 2 && state?.version !== 3 && state?.version !== 4) return null;
-    if (state.version === 4) restoreBuilderFields(state);
+    if (state.version === 4) {
+      restoreBuilderFields(state);
+      if (state.accountMarket) {
+        const data = restoreWatchColumns({ ...DEFAULT_MARKET, ...state.accountMarket, retainCompanyColumns: true });
+        if (!validMarketData(data)) return null;
+        Object.assign(state, withAccountMarket(state, accountMarket(data)));
+      }
+    }
     const ids = new Set<string>();
     const validIdentity = (item: { id: string; name: string }) => {
       if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string' || !validName(item.name)) return false;
@@ -1552,9 +1563,12 @@ export function parseWorkspace(value: string): Workspace | null {
     const markets = workspace.folders.find(folder => folder.name === marketsFolder.name)!;
     const existing = allDashboards(workspace).find(item => item.id === MARKETS_DASHBOARD_ID);
     if (existing && existing.folderId !== markets.id) return null;
-    return withJournalDashboards(existing ? workspace : {
+    const complete = withJournalDashboards(existing ? workspace : {
       ...workspace,
       folders: workspace.folders.map(withMarketsDashboard),
     });
+    const unified = migrateAccountMarket(complete);
+    if (unified.accountMarket && !validMarketData(unified.accountMarket)) return null;
+    return unified;
   } catch { return null; }
 }

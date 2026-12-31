@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import type { LocatedDashboard } from '../workspace.ts';
 import type { JournalNotebook } from './journalLibrary.ts';
 import type { MarketData } from './marketData.ts';
-import { DEFAULT_MARKET, watchlistState, watchSymbolsFor } from './marketData.ts';
+import { watchSymbolsFor } from './marketData.ts';
 import { noteTicker, readNoteBook } from './marketNotes.ts';
 import type { MarketNote } from './marketNotes.ts';
 import { SearchField } from './SearchField.tsx';
@@ -39,24 +39,15 @@ function noteOptions(entries: Record<string, MarketNote & { trashed?: true }>, s
   });
 }
 
-function dataOptions(notebook: JournalNotebook | undefined, dashboards: readonly LocatedDashboard[], market: MarketData): TeamDataOption[] {
-  const notes = [...noteOptions(notebook?.entries ?? {}, { id: 'notebook', name: 'Notebook' }), ...dashboards.flatMap(dashboard => {
-    const data = dashboard.marketData;
-    return data ? noteOptions(readNoteBook(data.noteBook, data.notes).entries, dashboard) : [];
-  })];
-  const watchlists: TeamDataOption[] = dashboards.flatMap(dashboard => {
-    const panels = dashboard.panels?.filter(panel => panel.kind === 'watchlist') ?? [];
-    const data = dashboard.marketData ?? DEFAULT_MARKET;
-    const sources = panels.length ? panels.map((panel, index) => ({
-      id: panel.id,
-      name: panels.length === 1 ? dashboard.name : `${dashboard.name} · Watchlist ${index + 1}`,
-      data: panel.watchlist ? { ...data, ...watchlistState(panel.watchlist) } : data,
-    })) : dashboard.marketData ? [{ id: 'dashboard', name: dashboard.name, data }] : [];
-    return sources.flatMap(source => source.data.lists.map(list => ({
-      id: `list:${dashboard.id}:${source.id}:${list.id}`, label: `${source.name} · ${list.name}`, kind: 'watchlist' as const,
-      read: () => ({ kind: 'watchlist' as const, title: list.name, text: watchSymbolsFor(source.data, { kind: 'list', id: list.id }).join(', ') || 'No assets' }),
-    })));
-  });
+function dataOptions(notebook: JournalNotebook | undefined, market: MarketData): TeamDataOption[] {
+  const notes = [
+    ...noteOptions(notebook?.entries ?? {}, { id: 'notebook', name: 'Notebook' }),
+    ...noteOptions(readNoteBook(market.noteBook, market.notes).entries, { id: 'account', name: 'Notes' }),
+  ];
+  const watchlists: TeamDataOption[] = market.lists.map(list => ({
+    id: 'list:' + list.id, label: list.name, kind: 'watchlist',
+    read: () => ({ kind: 'watchlist', title: list.name, text: watchSymbolsFor(market, { kind: 'list', id: list.id }).join(', ') || 'No assets' }),
+  }));
   const symbol = market.symbol;
   const values = symbol ? market.watchMetrics?.[symbol] : undefined;
   return [...notes, ...watchlists, ...(symbol && values ? [{
@@ -79,7 +70,7 @@ export function TeamPanel({ account, notebook, dashboards, market, journal }: {
   const contactProfile = contact && (directory.data?.profiles.find(profile => profile.id === contact.id) ?? contact);
   const team = directory.data?.teams.find(item => item.id === selectedTeam && memberRole(item, account.id));
   const managesTeam = team && memberRole(team, account.id) === 'Manager';
-  const options = useMemo(() => dataOptions(notebook, dashboards, market), [notebook, dashboards, market]);
+  const options = useMemo(() => dataOptions(notebook, market), [notebook, market]);
   const room = mainTab === 'Global' ? 'global' : mainTab === 'Messages'
     ? contactProfile && directRoom(account.id, contactProfile.id) : team && teamTab === 'Chat' ? 'team:' + team.id : undefined;
   const chat = useRemoteMessages(room);

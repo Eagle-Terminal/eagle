@@ -6,6 +6,7 @@ import { MAX_PANEL_SOURCE, type CatalogEntry } from '../dashboard/catalog.ts';
 import { DEFAULT_MARKET, type WatchlistState, type MarketData } from '../dashboard/marketData.ts';
 import { compileWatchFormula, MAX_WATCH_DEPTH, MAX_WATCH_FORMULA_LENGTH, watchFieldNames } from '../dashboard/watchFormula.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
+import { accountMarket, withAccountMarket } from '../dashboard/accountMarket.ts';
 import { allDashboards, initialWorkspace, MAX_NAME_LENGTH, parseWorkspace, type Dashboard, type DashboardPanel, type Workspace } from '../workspace.ts';
 import { isWorkspaceKey, stableJson, type WorkspaceDocuments } from './workspaceProtocol.ts';
 
@@ -161,7 +162,7 @@ function metricIds(data: WatchlistState | undefined, files: Files) {
   return ids;
 }
 
-function links(page: Dashboard, files: Files, installed: Set<string>): Links | undefined {
+function links(page: Dashboard, files: Files, installed: Set<string>, shared: boolean): Links | undefined {
   const items = page.panels ?? [];
   const panels = placed(items, panelKind, panel);
   for (const { value } of panels) check(installed.has(value.kind));
@@ -169,10 +170,10 @@ function links(page: Dashboard, files: Files, installed: Set<string>): Links | u
   for (const item of items) {
     const indicators = item.chartSettings && studies(item.chartSettings, files);
     if (indicators?.length) charts.push({ id: item.id, indicators });
-    const metrics = metricIds(item.watchlist, files);
+    const metrics = shared ? [] : metricIds(item.watchlist, files);
     if (metrics.length) lists.push({ id: item.id, metrics });
   }
-  const metrics = metricIds(page.marketData, files);
+  const metrics = shared ? [] : metricIds(page.marketData, files);
   if (panels.length || charts.length || lists.length || metrics.length)
     return { dashboardId: page.id, panels, charts, lists, metrics };
 }
@@ -226,8 +227,12 @@ export function projectBuilder({ state, projects, library }: BuilderState): Work
     const { closed, favorites, sections, order } = state.catalogPreferences;
     docs['builder.preferences'] = { closed, favorites, sections, order };
   }
+  if (state.accountMarket) {
+    const ids = metricIds(state.accountMarket, files);
+    if (ids.length) docs['builder.metrics'] = { ids };
+  }
   for (const page of allDashboards(state)) {
-    const value = links(page, files, installed);
+    const value = links(page, files, installed, !!state.accountMarket);
     if (value) put('links', page.id, value);
   }
   const chart = state.chartLibrary && chartLinks(state.chartLibrary, files);
@@ -268,7 +273,12 @@ function decode(docs: WorkspaceDocuments) {
       Array.isArray(value.charts) && Array.isArray(value.lists) && Array.isArray(value.metrics));
     pages.set(value.dashboardId, value);
   }
-  return { projects, installations, files, apps, preferences, pages, chart };
+  const accountIds = docs['builder.metrics']?.ids as string[] | undefined;
+  if (accountIds !== undefined) {
+    check(Array.isArray(accountIds) && accountIds.length > 0 &&
+      [...pages.values()].every(page => !page.metrics.length && !page.lists.length));
+  }
+  return { projects, installations, files, apps, preferences, pages, chart, accountIds };
 }
 
 export function assertBuilderOwners(state: Workspace, docs: WorkspaceDocuments) {
@@ -386,7 +396,7 @@ export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): B
   const parsed = decode(docs);
   const { projects, installations, files, apps, preferences, pages, chart } = parsed;
   requireOwners(local.state, parsed);
-  const state = { ...local.state };
+  let state = { ...local.state };
   if (apps.length) state.catalogApps = apps;
   else delete state.catalogApps;
   if (preferences) state.catalogPreferences = preferences;
@@ -395,6 +405,13 @@ export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): B
   state.looseDashboards = state.looseDashboards.map(update);
   state.folders = state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(update) }));
   if (state.chartLibrary || chart) state.chartLibrary = restoreChart(state.chartLibrary ?? DEFAULT_CHART_LIBRARY, chart);
+  const legacyIds = [...pages.values()].flatMap(page => [...page.metrics, ...page.lists.flatMap(list => list.metrics)]);
+  const ids = parsed.accountIds ?? [...new Set(legacyIds)].sort();
+  if (state.accountMarket || parsed.accountIds) {
+    const data = state.accountMarket ?? allDashboards(local.state).find(page => page.marketData)?.marketData ?? DEFAULT_MARKET;
+    const updated = restoreMetrics(data, ids, old, files);
+    state = withAccountMarket(state, accountMarket(updated));
+  }
   const restored = parseWorkspace(serializeWorkspace(state));
   check(restored);
   // Save performs a byte-order comparison with the open editor's baseline.
@@ -404,14 +421,27 @@ export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): B
     const saved = previous.get(item.id);
     return saved && stableJson(script(saved)) === stableJson(item) ? saved : item;
   }), library: { ...local.library, installations } };
-  check(stableJson(projectBuilder(result)) === stableJson(docs));
+  const projected = projectBuilder(result);
+  if (legacyIds.length && !parsed.accountIds) {
+    // Older Builder documents stored the same metric links on individual panels.
+    // Validate the legacy links before comparing the upgraded account binding.
+    validateBuilder(docs);
+    check(stableJson(projected['builder.metrics']) === stableJson({ ids }));
+    for (const [id, page] of pages) {
+      const keyName = key('links', id);
+      if (page.panels.length || page.charts.length) projected[keyName] = { ...projected[keyName], lists: page.lists, metrics: page.metrics };
+      else projected[keyName] = docs[keyName];
+    }
+    delete projected['builder.metrics'];
+  }
+  check(stableJson(projected) === stableJson(docs));
   return result;
 }
 
 // A pending write can outlive a dashboard that the user later removed.
 // Validate it without requiring that dashboard to exist on this browser.
 export function validateBuilder(docs: WorkspaceDocuments) {
-  const { projects, installations, apps, preferences, pages, chart, files } = decode(docs);
+  const { projects, installations, apps, preferences, pages, chart, files, accountIds } = decode(docs);
   const state = initialWorkspace();
   state.catalogApps = apps;
   state.catalogPreferences = preferences;
@@ -436,6 +466,7 @@ export function validateBuilder(docs: WorkspaceDocuments) {
     checkMetricBindings(ids, files);
     return [...ids].sort();
   }
+  if (accountIds) expected['builder.metrics'] = { ids: metrics(accountIds) };
   for (const [id, page] of pages) {
     const panels = placements(page.panels, item => {
       check(installed.has(item.kind));

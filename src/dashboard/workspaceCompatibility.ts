@@ -1,5 +1,6 @@
 import type { Indicator, TemplateSettings } from '../chart/chartSettings.ts';
 import type { Dashboard, Workspace } from '../workspace.ts';
+import { marketView } from './accountMarket.ts';
 
 // Keep the v4 workspace readable by the pre-Builder release. Put only fields
 // that its validator rejects alongside the owning object, in the same write.
@@ -19,10 +20,13 @@ function storeSettings<T extends TemplateSettings>(settings: T): T {
 
 export function serializeWorkspace(state: Workspace) {
   function storeDashboard(dashboard: Dashboard) {
-    if (!dashboard.panels) return dashboard;
-    const panels = dashboard.panels.map(panel => panel.chartSettings
-      ? { ...panel, chartSettings: storeSettings(panel.chartSettings) } : panel);
-    return { ...dashboard, panels };
+    const marketData = state.accountMarket && dashboard.marketData ? marketView(dashboard.marketData) : dashboard.marketData;
+    const panels = dashboard.panels?.map(panel => {
+      if (panel.chartSettings) return { ...panel, chartSettings: storeSettings(panel.chartSettings) };
+      if (state.accountMarket && panel.watchlist) return { ...panel, watchlist: marketView(panel.watchlist) };
+      return panel;
+    });
+    return { ...dashboard, marketData, panels };
   }
   return JSON.stringify({
     ...state,

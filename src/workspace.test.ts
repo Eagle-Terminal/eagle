@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allDashboards, BRAND_DIVIDER, HOME_DASHBOARD_ID, MARKETS_DASHBOARD_ID, dashboardIsPinned, dashboardTabQualifiers, initialWorkspace, keepWorkspaceView, parseWorkspace, topbarDividerGaps, visibleDashboards, workspaceReducer as reduce } from './workspace.ts';
 import type { TopbarDivider, Workspace } from './workspace.ts';
-import { DEFAULT_MARKET } from './dashboard/marketData.ts';
+import { DEFAULT_MARKET, watchlistState } from './dashboard/marketData.ts';
+import { serializeWorkspace } from './dashboard/workspaceCompatibility.ts';
 import { emptyStrategy } from './dashboard/strategies.ts';
 
 function screener(): Workspace {
@@ -415,6 +416,62 @@ test('Markets opens its four-panel layout and restoration preserves changes to i
   ]);
   const changed = reduce(opened, { type: 'set-dashboard-panels', folderId: folder.id, id: MARKETS_DASHBOARD_ID, panels: [] });
   assert.deepEqual(parseWorkspace(JSON.stringify(changed)), changed);
+});
+
+test('a watchlist da conta aparece em Home e Markets com seleção e lateral independentes', () => {
+  const state = initialWorkspace();
+  const home = state.folders[0].dashboards[0];
+  const markets = state.folders[1].dashboards[0];
+  home.panels = [
+    { id: 'one', kind: 'watchlist', x: 0, y: 0, w: 18, h: 18 },
+    { id: 'two', kind: 'watchlist', x: 18, y: 0, w: 18, h: 18 },
+  ];
+  const add = reduce(parseWorkspace(JSON.stringify(state))!, {
+    type: 'update-market-data', folderId: state.folders[1].id, id: markets.id,
+    update: data => ({ ...data, listId: 'ftmo', lists: [...data.lists, {
+      id: 'ftmo', name: 'FTMO', folderId: 'my-watchlists', symbols: ['AAPL'],
+      columns: [{ id: 'Ticker', width: 120 }], screen: { condition: 'PRICE > MA200' },
+    }] }),
+  });
+  const changed = reduce(add, {
+    type: 'update-market-data', folderId: state.folders[0].id, id: home.id, watchlistPanelId: 'two',
+    update: data => ({ ...data, listId: 'ftmo', treeCollapsed: true,
+      folders: data.folders.map(folder => folder.id === 'my-watchlists' ? { ...folder, closed: true } : folder),
+      lists: data.lists.map(list =>
+      list.id === 'ftmo' ? { ...list, symbols: [...list.symbols, 'MSFT'] } : list) }),
+  });
+  const raw = serializeWorkspace(changed);
+  assert.equal(raw.split('"name":"FTMO"').length, 2);
+  const reopened = parseWorkspace(raw)!;
+  const [first, second] = reopened.folders[0].dashboards[0].panels!;
+  assert.equal(first.watchlist, undefined);
+  assert.equal(second.watchlist?.treeCollapsed, true);
+  assert.equal(second.watchlist?.folders.find(folder => folder.id === 'my-watchlists')?.closed, true);
+  assert.equal(reopened.folders[1].dashboards[0].marketData?.folders.find(folder => folder.id === 'my-watchlists')?.closed, undefined);
+  assert.equal(reopened.folders[0].dashboards[0].marketData?.listId, undefined);
+  assert.equal(reopened.folders[1].dashboards[0].marketData?.listId, 'ftmo');
+  assert.deepEqual(reopened.folders[1].dashboards[0].marketData?.lists.at(-1)?.symbols, ['AAPL', 'MSFT']);
+  assert.deepEqual(second.watchlist?.lists.at(-1)?.screen, { condition: 'PRICE > MA200' });
+  assert.equal(initialWorkspace().accountMarket, undefined);
+});
+
+test('migra as listas antigas de páginas e caixas sem perder histórico ou duplicar as listas fixas', () => {
+  const state = initialWorkspace();
+  const home = state.folders[0].dashboards[0];
+  const markets = state.folders[1].dashboards[0];
+  home.marketData = { ...DEFAULT_MARKET, lists: [...DEFAULT_MARKET.lists,
+    { id: 'home', name: 'Home list', folderId: null, symbols: ['AAPL'] }] };
+  markets.marketData = { ...DEFAULT_MARKET, lists: [...DEFAULT_MARKET.lists,
+    { id: 'ftmo', name: 'FTMO', folderId: null, symbols: ['MSFT'], history: { '2026-03-13': ['MSFT'] } }] };
+  markets.panels!.find(panel => panel.kind === 'watchlist')!.watchlist = watchlistState({
+    ...DEFAULT_MARKET, lists: [...DEFAULT_MARKET.lists, { id: 'ftmo', name: 'FTMO', folderId: null, symbols: ['NVDA'] }],
+  });
+  const migrated = parseWorkspace(JSON.stringify(state))!;
+  const lists = migrated.accountMarket!.lists;
+  assert.equal(lists.length, DEFAULT_MARKET.lists.length + 2);
+  assert.deepEqual(lists.find(list => list.id === 'ftmo')?.symbols, ['MSFT', 'NVDA']);
+  assert.deepEqual(lists.find(list => list.id === 'ftmo')?.history, { '2026-03-13': ['MSFT'] });
+  assert.deepEqual(parseWorkspace(serializeWorkspace(migrated))!.accountMarket, migrated.accountMarket);
 });
 
 test('migrates legacy watchlists to Universe and Favorites without discarding user settings', () => {

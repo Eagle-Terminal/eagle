@@ -6,8 +6,8 @@ import { baseWatchMetrics, validWatchMetricName, type MarketData, type WatchColu
 import { compileWatchFormula, MAX_WATCH_DEPTH, MAX_WATCH_FORMULA_LENGTH, rewriteWatchField, watchFieldNames } from './watchFormula.ts';
 import { isPriceField } from './watchPriceFields.ts';
 
-// A secondary watchlist or chart wing can keep its own snapshot of a
-// dashboard's fields. Only explicit project bindings travel with the script.
+// Legacy snapshots can still have local bindings. A live workspace has one
+// set of formulas and references, even when many panels use the same list.
 function* metricTargets(dashboards: LocatedDashboard[]) {
   for (const dashboard of dashboards) {
     yield { dashboard, data: dashboard.marketData, watchlistPanelId: undefined };
@@ -120,7 +120,11 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
   const scripts = new Map(projects.filter(p => p.type === 'Metric').map(p => [p.name.toUpperCase(), p]));
 
   function reconcile(snapshot: Workspace) {
-    for (const { dashboard, data: current, watchlistPanelId } of metricTargets(allDashboards(snapshot))) {
+    const dashboards = allDashboards(snapshot);
+    const targets = snapshot.accountMarket
+      ? metricTargets([dashboards.find(page => page.id === active) ?? dashboards[0]])
+      : metricTargets(dashboards);
+    for (const { dashboard, data: current, watchlistPanelId } of targets) {
       const linked = previous && matchesMetric(current, previous);
       const owners = { ...current?.customWatchMetricOwners };
       const formulas = { ...current?.customWatchMetrics };
@@ -157,8 +161,7 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
       }
 
       if (!deleting) {
-        // A metric may be saved on a second dashboard. Install its transitive
-        // dependencies there too, without replacing an existing local formula.
+        // Install transitive dependencies without replacing an existing local formula.
         const existingFields = new Set(Object.values(dashboard.marketData?.watchMetrics ?? {}).flatMap(Object.keys));
         const activeNames = new Set<string>();
         const depths = new Map<string, number>();
@@ -190,7 +193,7 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
         }
         install(field);
         for (const name of updatedFields) install(name);
-        if (Object.keys(formulas).length > 50) throw new Error('A dashboard supports up to 50 saved metrics.');
+        if (Object.keys(formulas).length > 50) throw new Error('An account supports up to 50 saved metrics.');
 
         // A deeper base can invalidate existing consumers even when the new
         // formula by itself is valid. Only follow paths through the changed field.
@@ -220,6 +223,7 @@ export function prepareMetricChange(state: Workspace, previous: Project | undefi
       });
       if (updated === snapshot) throw new Error('The dashboard could not save this metric.');
       snapshot = updated;
+      if (snapshot.accountMarket) break;
     }
     return snapshot;
   }
