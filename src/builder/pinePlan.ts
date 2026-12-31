@@ -14,7 +14,7 @@ export type Plan = {
   types: Map<string, { name: string; type: string; initial: Node }[]>;
   dynamic: boolean;
   fills: { from: number; to: number }[];
-  outputs: (PlotOptions & { label: string; widget?: Widget; horizontal?: boolean })[];
+  outputs: (PlotOptions & { label: string; widget?: Widget; horizontal?: boolean; histogram?: true })[];
   panel: boolean; overlay: boolean; title?: string; inputs: Parameter[];
   limits?: { box: number; line: number; label: number };
   timeframe?: { period: string; gaps: boolean };
@@ -621,7 +621,10 @@ export function parsePine(code: string): Plan {
             if (!Number.isInteger(output.width) || output.width < 1 || output.width > 5) fail('Espessura de 1 a 5.');
           }
           const style = horizontal ? undefined : field(value, 4, 'style')?.value;
-          if (style === 'plot.style_columns' || style === 'plot.style_histogram') output.style = 'bars';
+          if (style === 'plot.style_histogram') {
+            output.style = 'bars';
+            output.histogram = true;
+          } else if (style === 'plot.style_columns') output.style = 'bars';
           else if (style === 'plot.style_area') output.style = 'area';
           else if (style === 'plot.style_circles') output.style = 'circles';
           else if (style === 'plot.style_linebr') output.breakGaps = true;

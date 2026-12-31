@@ -268,6 +268,25 @@ function drawColumns(f: Frame, s: Series): void {
     if (!g) groups.set(c, (g = []))
     g.push(i)
   }
+  // A thin histogram shares the line's exact subpixel coordinates. Rounding
+  // a rectangle's center can push its tip past a steep line during zoom.
+  if (s.options.maxColumnWidth === 1) {
+    const zero = f.y(0) * dpr
+    ctx.lineWidth = dpr
+    ctx.lineCap = 'butt'
+    for (const [color, indices] of groups) {
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      for (const i of indices) {
+        const x = f.x(i) * dpr
+        ctx.moveTo(x, zero)
+        ctx.lineTo(x, f.y((s.data[i] as ValueDatum).value) * dpr)
+      }
+      ctx.stroke()
+    }
+    ctx.restore()
+    return
+  }
   // colunas vizinhas ficam a pelo menos `floor(spacing × dpr)` px: mais estreitas que isso, nunca se sobrepõem
   const separate = w <= Math.floor(f.spacing * dpr)
   for (const [color, idx] of groups) rects(ctx, color, separate, (rect) => {
