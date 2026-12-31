@@ -13,6 +13,8 @@ export type ManualPriceView = { mode: PriceMode; bottom: number; top: number }
 export interface PriceScaleOptions {
   marginTop: number
   marginBottom: number
+  /** Limite em pixels para cada margem proporcional, aplicado à altura real do painel. */
+  marginLimitPx?: number
   /** espaço fixo em px acima da margem de cima (o Enhanced Volume do original: 27,6 px + 16,4%) */
   marginTopPx: number
   format: PriceFormat
@@ -101,9 +103,10 @@ export class PriceScale {
   }
 
   /** Margens do auto-ajuste (Settings › Margins do original: 8% na fábrica, 7% no Default da conta). */
-  setMargins(marginTop: number, marginBottom: number): void {
+  setMargins(marginTop: number, marginBottom: number, marginLimitPx?: number): void {
     this.options.marginTop = marginTop
     this.options.marginBottom = marginBottom
+    this.options.marginLimitPx = marginLimitPx
   }
 
   setMode(mode: PriceMode): void {
@@ -258,8 +261,10 @@ export class PriceScale {
       return
     }
     const [a, b] = this.referenceRange(min, max)
-    const { marginBottom: mb } = this.options
-    const mt = this.options.marginTop + (this.height > 0 ? this.options.marginTopPx / this.height : 0)
+    const { marginTop, marginBottom, marginLimitPx, marginTopPx } = this.options
+    const limit = this.height > 0 && marginLimitPx !== undefined ? marginLimitPx / this.height : Infinity
+    const mb = Math.min(marginBottom, limit)
+    const mt = Math.min(marginTop, limit) + (this.height > 0 ? marginTopPx / this.height : 0)
     const span = (b - a) / Math.max(1e-6, 1 - mt - mb)
     this.hi = b + span * mt
     this.lo = this.hi - span

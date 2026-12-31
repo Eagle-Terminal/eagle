@@ -2,6 +2,7 @@ export const MA_TYPES = ['SMA', 'EMA', 'WMA'] as const;
 export const MA_SOURCES = ['Close', 'Open', 'High', 'Low', 'HL2', 'HLC3', 'OHLC4'] as const;
 export const RS_BENCHMARKS = ['SPY', 'QQQ', 'IWM', 'DIA'] as const;
 export const RS_PERIODS = [1, 3, 6, 9, 12] as const;
+export const DEFAULT_RS_OFFSET = 8;
 
 export type AverageType = typeof MA_TYPES[number];
 export type AverageSource = typeof MA_SOURCES[number];
