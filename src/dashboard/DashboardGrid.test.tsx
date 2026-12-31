@@ -1304,6 +1304,36 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(shortcut.style.gridColumn, '6');
   });
 
+  it('agrupa favoritos por arraste e continua com os atalhos ao remover o grupo', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    state.chartLibrary = { favorites: ['type:candlestick', 'timeframe:1W'], templates: [] };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    seedSymbol('AAPL');
+    const grid = await open();
+    const toolbar = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    setBox(toolbar, 400, 21);
+    const weekly = byLabel('Weekly', toolbar);
+    await dispatch(weekly, new window.MouseEvent('contextmenu', { bubbles: true, clientX: 94, clientY: 10 }));
+    await click(byLabel('Options for Weekly', grid).querySelector('button')!);
+    await enterValue(byLabel('Group name or emoji', grid), '📈');
+    await click(keylessButton('Create', byLabel('Create group', grid)));
+    const group = byLabel('📈', toolbar) as HTMLButtonElement;
+    const x = (Number(group.style.gridColumn) - 0.5) * 27;
+    await pointer(weekly, 'pointerdown', 94, 10);
+    await pointer(weekly, 'pointermove', x, 10);
+    await pointer(weekly, 'pointerup', x, 10);
+    assert.equal(toolbar.querySelector('[aria-label="Weekly"]'), null);
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    assert.deepEqual(saved.chartLibrary?.favoriteGroups?.[0].members, ['timeframe:1W']);
+    await click(group);
+    await click(grid.querySelector('[role="menu"][aria-label="📈"] .chart-toolbar-menu-item')!);
+    assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
+    await dispatch(group, new window.MouseEvent('contextmenu', { bubbles: true }));
+    await click(byLabel('Options for 📈', grid).querySelector('button:last-child')!);
+    assert.ok(byLabel('Weekly', toolbar));
+  });
+
   it('salva as posições dos atalhos do Chart e mantém as vagas entre eles', async t => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);

@@ -5,7 +5,7 @@
 import { cleanup, render } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
-import { useState } from 'react';
+import { act, useState } from 'react';
 import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, newIndicator } from './chartSettings.ts';
@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 /** O painel com a linha de RS acima do preço, como fica para quem a arrastou para cima. */
-async function openWithRs(service: Service) {
+async function openWithRs(service: Service, onSettings?: (settings: ChartSettings, apply: (next: ChartSettings) => void) => void) {
   mock.method(globalThis, 'fetch', service.fetch);
   const setTimes = mock.method(Chart.prototype, 'setTimes');
   const indicators: ChartSettings['indicators'] = [
@@ -33,9 +33,10 @@ async function openWithRs(service: Service) {
     newIndicator('volume', 'volume'),
   ];
   function Panel() {
-    const [settings] = useState<ChartSettings>({ ...DEFAULT_CHART, indicators });
+    const [settings, setSettings] = useState<ChartSettings>({ ...DEFAULT_CHART, indicators });
+    onSettings?.(settings, setSettings);
     return <ChartPanel symbol="AAPL" header={() => null} settings={settings} library={DEFAULT_CHART_LIBRARY}
-      update={async () => true} updateLibrary={() => {}} panelId="rs" syncGroup={new ChartSyncGroup()}
+      update={async patch => { setSettings(patch); return true; }} updateLibrary={() => {}} panelId="rs" syncGroup={new ChartSyncGroup()}
       views={{}} saveView={() => {}} />;
   }
   await render(<Panel />);
@@ -48,6 +49,28 @@ const shape = (chart: Chart) => chart.panes.map(pane => pane.series.length);
 const notes = () => [...document.querySelectorAll('.chart-history-note [role=status]')].map(item => item.textContent).join(' | ');
 
 describe('o painel da linha de RS', () => {
+  it('restaura a proporção dos painéis de um template acima e abaixo do preço', async () => {
+    const service = chartService();
+    let saved!: ChartSettings;
+    let apply!: (next: ChartSettings) => void;
+    const chart = await openWithRs(service, (settings, set) => { saved = settings; apply = set; });
+    await act(async () => {
+      chart.moveSeparator(1, [80, 320, 80], 40);
+      chart.emitPanes();
+    });
+    const template = structuredClone(saved);
+    assert.equal(template.indicators[0].paneRatio, 4 * 120 / 280);
+    assert.equal(template.indicators[1].paneRatio, 4 * 80 / 280);
+    await act(async () => apply({ ...template, indicators: [] }));
+    await act(async () => apply(template));
+    assert.deepEqual(shape(chart), [3, 1, 2]);
+    assert.deepEqual(chart.panes.map(pane => pane.options.ratio), [4 * 120 / 280, 4, 4 * 80 / 280]);
+    const legacy = { ...template, indicators: template.indicators.map(item => ({ ...item, paneRatio: undefined })) };
+    await act(async () => apply(legacy));
+    assert.deepEqual(chart.panes.map(pane => pane.options.ratio), [1.25, 4, 1]);
+    service.close();
+  });
+
   it('fica acima do preço quando o benchmark cobre a janela', async () => {
     const service = chartService();
     const chart = await openWithRs(service);

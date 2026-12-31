@@ -29,6 +29,7 @@ type Links = {
 };
 type ChartLinks = {
   favorites: Placed<string>[];
+  groups?: Record<string, string>;
   slots: Record<string, number>;
   defaults: Record<string, IndicatorDefaults>;
   templates: { id: string; indicators: Placed<Indicator>[] }[];
@@ -111,11 +112,11 @@ function panel(item: DashboardPanel): DashboardPanel {
 // Select only the settings of the Builder indicator. Its executable source
 // exists once, in the associated saved project or installation.
 function settings(item: IndicatorDefaults, files: Files): IndicatorDefaults {
-  const { period, color, width, behindPrice, colorByBar, abovePrice, builder, outputs, visibleOn, visibility } = item;
+  const { period, color, width, behindPrice, colorByBar, abovePrice, paneRatio, builder, outputs, visibleOn, visibility } = item;
   check(builder && files.get(builder.id)?.type === 'Indicator');
   const { id, name, inputs, overrideColor, overrideWidth } = builder;
   const { legendValues, dataBox, hideInputs, lineStyle, precision, axisBadges } = outputs ?? {};
-  return { period, color, width, behindPrice, colorByBar, abovePrice, visibleOn,
+  return { period, color, width, behindPrice, colorByBar, abovePrice, paneRatio, visibleOn,
     builder: { id, name, inputs, overrideColor, overrideWidth },
     outputs: outputs && { legendValues, dataBox, hideInputs, lineStyle, precision, axisBadges },
     visibility: visibility && Object.fromEntries(Object.entries(visibility).map(([unit, { on, from, to }]) =>
@@ -185,7 +186,10 @@ function chartLinks(value: ChartLibrary, files: Files): ChartLinks | undefined {
     const indicators = studies(item.settings, files);
     return indicators.length ? [{ id: item.id, indicators }] : [];
   });
-  if (favorites.length || templates.length || Object.keys(defaults).length) return { favorites, slots, defaults, templates };
+  const groups = Object.fromEntries((value.favoriteGroups ?? []).flatMap(group =>
+    group.members.filter(favorite).map(key => [key, group.id])));
+  if (favorites.length || templates.length || Object.keys(defaults).length)
+    return { favorites, slots, defaults, templates, ...(Object.keys(groups).length ? { groups } : {}) };
 }
 
 export function projectBuilder({ state, projects, library }: BuilderState): WorkspaceDocuments {
@@ -356,6 +360,15 @@ function restoreChart(local: ChartLibrary, chart?: ChartLinks): ChartLibrary {
       chart?.slots[id] ?? i : local.favoriteSlots?.[id] ?? i]));
     owner(new Set(Object.values(result.favoriteSlots)).size === favorites.length);
   }
+  if (local.favoriteGroups) {
+    result.favoriteGroups = local.favoriteGroups.map(group => {
+      const members = group.members.filter(key => !favorite(key));
+      for (const key of favorites) {
+        if (chart?.groups?.[key] === group.id) members.push(key);
+      }
+      return { ...group, members };
+    });
+  }
   delete result.builderDefaults;
   if (chart && Object.keys(chart.defaults).length) result.builderDefaults = chart.defaults;
   return result;
@@ -447,7 +460,11 @@ export function validateBuilder(docs: WorkspaceDocuments) {
     for (const [id, slot] of Object.entries(chart.slots)) {
       check(favorites.some(item => item.value === id) && Number.isSafeInteger(slot) && slot >= 0);
     }
-    expected['builder.chart'] = { favorites, slots: chart.slots, defaults, templates: chart.templates.map(indicators) };
+    for (const [id, group] of Object.entries(chart.groups ?? {})) {
+      check(favorites.some(item => item.value === id) && typeof group === 'string' && group.startsWith('group:'));
+    }
+    expected['builder.chart'] = { favorites, slots: chart.slots, defaults, templates: chart.templates.map(indicators),
+      ...(chart.groups ? { groups: chart.groups } : {}) };
   }
   check(stableJson(expected) === stableJson(docs));
 }

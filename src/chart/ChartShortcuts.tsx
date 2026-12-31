@@ -48,7 +48,10 @@ export function useShortcutCapacity(toolbar: RefObject<HTMLDivElement | null>) {
   return capacity;
 }
 
-export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isActive, move, toggleSeparator, remove }: {
+export function ChartShortcuts({ toolbar, capacity, shortcuts, groups, saveGroup, moveOut, separators, isActive, move, toggleSeparator, remove }: {
+  groups: Map<string, Shortcut[]>;
+  saveGroup: (label: string, id?: string) => void;
+  moveOut: (key: string) => void;
   toolbar: RefObject<HTMLDivElement | null>;
   capacity: number;
   shortcuts: PlacedShortcut[];
@@ -61,7 +64,9 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isAct
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [preview, setPreview] = useState<{ key: string; slot?: number } | null>(null);
-  const [menu, setMenu] = useState<{ placed: PlacedShortcut; anchor: HTMLElement; point?: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ placed?: PlacedShortcut; anchor: HTMLElement; point?: { x: number; y: number } } | null>(null);
+  const [editor, setEditor] = useState<{ anchor: HTMLElement; id?: string; label: string } | null>(null);
+  const [opened, setOpened] = useState<{ anchor: HTMLButtonElement; item: Shortcut } | null>(null);
 
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -120,6 +125,11 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isAct
   return <>
     <div ref={toolbar} className="chart-shortcuts" data-rearranging={preview ? '' : undefined}
       style={{ '--shortcut-width': SLOT_WIDTH + 'px' } as CSSProperties}
+      onContextMenu={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.target === event.currentTarget) setMenu({ anchor: event.currentTarget, point: { x: event.clientX, y: event.clientY } });
+      }}
       onPointerMove={update} onPointerUp={event => finish(event, true)}
       onPointerCancel={event => finish(event, false)} onLostPointerCapture={event => finish(event, false)}>
       {preview && Array.from({ length: Math.max(0, capacity) }, (_, slot) => <span key={slot} aria-hidden="true"
@@ -128,28 +138,60 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, separators, isAct
         aria-hidden="true" className="chart-shortcut-divider" style={slotStyle(slot)} />)}
       {shortcuts.map(placed => <button key={placed.item.key} type="button" className="chart-head-button chart-shortcut"
         style={slotStyle(placed.slot)} data-source={preview?.key === placed.item.key ? '' : undefined} data-key={placed.item.key}
+        data-group={groups.has(placed.item.key) || undefined}
+        aria-expanded={groups.has(placed.item.key) ? opened?.item.key === placed.item.key : undefined}
         title={placed.item.label} aria-label={placed.item.label} aria-pressed={isActive(placed.item)} draggable={false}
         onPointerEnter={placed.item.prepare && (() => { clearTimeout(resting.current); resting.current = setTimeout(placed.item.prepare!, REST_DELAY); })}
         onPointerLeave={placed.item.prepare && (() => clearTimeout(resting.current))}
         onPointerDown={event => start(event, placed.item.key)}
         {...contextMenuHandlers(request => setMenu({ placed, anchor: request.anchor, point: request.point }))}
         onClick={event => {
-          if (event.detail === 0 || !suppressClick.current) placed.item.activate(event.currentTarget);
+          if (event.detail === 0 || !suppressClick.current) {
+            if (groups.has(placed.item.key)) setOpened({ anchor: event.currentTarget, item: placed.item });
+            else placed.item.activate(event.currentTarget);
+          }
           suppressClick.current = false;
-        }}>{placed.item.icon ?? placed.item.barShort ?? placed.item.short}</button>)}
+        }}>{groups.has(placed.item.key) ? <span>{placed.item.label}</span> : placed.item.icon ?? placed.item.barShort ?? placed.item.short}</button>)}
     </div>
     {menu && (() => {
-      const slot = menu.placed.slot;
+      const placed = menu.placed;
+      const slot = placed?.slot ?? 0;
+      const group = placed && groups.has(placed.item.key) ? placed.item : undefined;
       const barIcon = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12" /></svg>;
       const trashIcon = <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M6.5 4V3h3v1M5 4l.7 9h4.6L11 4" /></svg>;
-      return <ActionMenu anchor={menu.anchor} point={menu.point} label={`Options for ${menu.placed.item.label}`}
+      return <ActionMenu anchor={menu.anchor} point={menu.point} label={`Options for ${placed?.item.label ?? 'favorites'}`}
         onClose={() => setMenu(null)}>
-        <ToolbarMenuItem icon={barIcon} label={separators.includes(slot) ? 'Remove left bar' : 'Bar on left'}
-          run={() => toggleSeparator(slot)} close={() => setMenu(null)} />
-        <ToolbarMenuItem icon={barIcon} label={separators.includes(slot + 1) ? 'Remove right bar' : 'Bar on right'}
-          run={() => toggleSeparator(slot + 1)} close={() => setMenu(null)} />
-        <ToolbarMenuItem icon={trashIcon} label="Remove" run={() => remove(menu.placed.item.key)} close={() => setMenu(null)} />
+        <ToolbarMenuItem icon="+" label="Create group" run={() => setEditor({ anchor: menu.anchor, label: '' })} close={() => setMenu(null)} />
+        {group && <ToolbarMenuItem icon="✎" label="Edit group" run={() => setEditor({ anchor: menu.anchor, id: group.key, label: group.label })} close={() => setMenu(null)} />}
+        {placed && <>
+          <ToolbarMenuItem icon={barIcon} label={separators.includes(slot) ? 'Remove left bar' : 'Bar on left'}
+            run={() => toggleSeparator(slot)} close={() => setMenu(null)} />
+          <ToolbarMenuItem icon={barIcon} label={separators.includes(slot + 1) ? 'Remove right bar' : 'Bar on right'}
+            run={() => toggleSeparator(slot + 1)} close={() => setMenu(null)} />
+          <ToolbarMenuItem icon={trashIcon} label={group ? 'Remove group' : 'Remove'} run={() => remove(placed.item.key)} close={() => setMenu(null)} />
+        </>}
       </ActionMenu>;
     })()}
+    {editor && <ActionMenu anchor={editor.anchor} dialog label={editor.id ? 'Edit group' : 'Create group'} onClose={() => setEditor(null)}>
+      <form className="chart-group-editor" onSubmit={event => {
+        event.preventDefault();
+        if (!editor.label.trim()) return;
+        saveGroup(editor.label, editor.id);
+        setEditor(null);
+      }}>
+        <input aria-label="Group name or emoji" placeholder="Name or emoji" autoFocus maxLength={32}
+          value={editor.label} onChange={event => setEditor({ ...editor, label: event.target.value })} />
+        <button type="submit" disabled={!editor.label.trim()}>{editor.id ? 'Save' : 'Create'}</button>
+      </form>
+    </ActionMenu>}
+    {opened && <ActionMenu anchor={opened.anchor} label={opened.item.label} onClose={() => setOpened(null)}>
+      <strong className="chart-group-title">{opened.item.label}</strong>
+      {!groups.get(opened.item.key)?.length && <span>Drag favorites here</span>}
+      {groups.get(opened.item.key)?.map(item => <div key={item.key} className="chart-group-row">
+        <ToolbarMenuItem icon={item.icon ?? item.short} label={item.label}
+          run={() => item.activate(opened.anchor)} close={() => setOpened(null)} />
+        <button type="button" role="menuitem" title="Move out" aria-label={`Move ${item.label} out of group`} onClick={() => moveOut(item.key)}>↗</button>
+      </div>)}
+    </ActionMenu>}
   </>;
 }

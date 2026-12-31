@@ -53,7 +53,7 @@ export type BuilderIndicator = {
   id: string; name: string; inputs?: Record<string, string>; overrideColor?: boolean; overrideWidth?: boolean;
 };
 export type IndicatorOutput = { legendValues?: boolean; dataBox?: boolean; hideInputs?: boolean; lineStyle?: LineStyle | 'default'; precision?: number; axisBadges?: boolean };
-export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; abovePrice?: boolean; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; builder?: BuilderIndicator; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
+export type Indicator = { id: string; kind: IndicatorKind; period: number; color: string; width: number; behindPrice: boolean; colorByBar: boolean; abovePrice?: boolean; paneRatio?: number; kma?: KmaSettings; rs?: RsSettings; study?: StudyValues; builder?: BuilderIndicator; outputs?: IndicatorOutput; visibleOn?: Timeframe[]; visibility?: IndicatorVisibility };
 export const indicatorShowsLegendValues = ({ kind, outputs }: Indicator) =>
   outputs?.legendValues ?? ['builder', 'sessionProfile', 'visibleProfile', 'fixedProfile', 'baseCount', 'vwap', 'offHigh', 'roc'].includes(kind);
 export type Appearance = {
@@ -85,7 +85,8 @@ export type ChartTemplateOptions = { name: string; icon?: string; symbol?: strin
 // `view`: the window extent of the chart the template was made from, when it followed the newest bar (optional).
 export type ChartTemplate = ChartTemplateOptions & { id: string; settings: TemplateSettings; view?: TemplateView };
 export type IndicatorDefaults = Omit<Indicator, 'id' | 'kind'>;
-export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteSlots?: Record<string, number>; favoriteSeparators?: number[]; drawingFavorites?: Record<string, string[]>; customTimeframes?: Timeframe[]; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>>; builderDefaults?: Record<string, IndicatorDefaults>; actionsMigrated?: boolean };
+export type FavoriteGroup = { id: string; label: string; members: string[] };
+export type ChartLibrary = { favorites: string[]; templates: ChartTemplate[]; favoriteGroups?: FavoriteGroup[]; favoriteSlots?: Record<string, number>; favoriteSeparators?: number[]; drawingFavorites?: Record<string, string[]>; customTimeframes?: Timeframe[]; drawingDefaults?: DrawingLibrary; drawingTemplates?: DrawingTemplates; indicatorDefaults?: Partial<Record<IndicatorKind, IndicatorDefaults>>; builderDefaults?: Record<string, IndicatorDefaults>; actionsMigrated?: boolean };
 
 // A lupa (busca) e o + (adicionar) são pins normais: ficam nos favoritos, podem
 // ser arrastados entre os outros e pinados/despinados pelo menu de ⋯.
@@ -193,6 +194,7 @@ function validIndicator(indicator: Indicator) {
       color(indicator.color) && Number.isInteger(indicator.width) && indicator.width >= 1 && indicator.width <= 5 &&
       flag(indicator.behindPrice) && flag(indicator.colorByBar) && validIndicatorOutput(indicator.outputs) &&
       (indicator.abovePrice === undefined || flag(indicator.abovePrice)) &&
+      (indicator.paneRatio === undefined || Number.isFinite(indicator.paneRatio) && indicator.paneRatio > 0) &&
       (indicator.kind === 'kma' ? validKma(indicator.kma) : indicator.kma === undefined) &&
       (indicator.kind === 'builder' ? validBuilderIndicator(indicator.builder) : indicator.builder === undefined) &&
       (indicator.kind === 'rsline' ? validRs(indicator.rs) : indicator.rs === undefined) && validTechnicalValues(indicator.kind, indicator.study) &&
@@ -242,18 +244,43 @@ export function favoritePositions(library: ChartLibrary): Map<string, number> {
 
 export function toggleChartFavorite(library: ChartLibrary, key: string): ChartLibrary {
   const slots = favoritePositions(library);
-  if (!slots.delete(key)) {
+  let favoriteGroups = library.favoriteGroups;
+  if (slots.delete(key)) {
+    favoriteGroups = favoriteGroups?.filter(group => group.id !== key).map(group =>
+      group.members.includes(key) ? { ...group, members: group.members.filter(member => member !== key) } : group);
+  } else {
     const taken = new Set(slots.values());
     let position = 0;
     while (taken.has(position)) position++;
     slots.set(key, position);
   }
-  return { ...library, favorites: [...slots.keys()], favoriteSlots: Object.fromEntries(slots) };
+  return { ...library, favorites: [...slots.keys()], favoriteSlots: Object.fromEntries(slots), favoriteGroups };
+}
+
+export function saveFavoriteGroup(library: ChartLibrary, label: string, id?: string): ChartLibrary {
+  const name = label.trim();
+  if (!name || name.length > 32) return library;
+  const groups = library.favoriteGroups ?? [];
+  if (id) return { ...library, favoriteGroups: groups.map(group => group.id === id ? { ...group, label: name } : group) };
+  const group = { id: 'group:' + crypto.randomUUID(), label: name, members: [] };
+  return { ...toggleChartFavorite(library, group.id), favoriteGroups: [...groups, group] };
+}
+
+export function moveFavoriteToGroup(library: ChartLibrary, key: string, id?: string): ChartLibrary {
+  const groups = library.favoriteGroups ?? [];
+  if (key.startsWith('group:') || id && !groups.some(group => group.id === id)) return library;
+  return { ...library, favoriteGroups: groups.map(group => {
+    const members = group.members.filter(member => member !== key);
+    return { ...group, members: group.id === id ? [...members, key] : members };
+  }) };
 }
 
 export function moveChartFavorite(library: ChartLibrary, key: string, destination: number): ChartLibrary {
   const slots = favoritePositions(library);
   const original = slots.get(key);
+  const group = library.favoriteGroups?.find(item => slots.get(item.id) === destination);
+  if (group && !key.startsWith('group:') && (original !== undefined || key.startsWith('drawingTemplate:')))
+    return moveFavoriteToGroup(library, key, group.id);
   if (original === undefined || original === destination || !Number.isSafeInteger(destination) || destination < 0) return library;
 
   for (const [other, position] of slots) {
@@ -293,14 +320,8 @@ function validFavoriteSeparators(value?: number[]) {
 export function removeCustomTimeframe(library: ChartLibrary, id: Timeframe): ChartLibrary {
   const list = (library.customTimeframes ?? []).filter(tf => tf !== id);
   const key = 'timeframe:' + id;
-  const favorites = library.favorites.filter(favorite => favorite !== key);
-  let favoriteSlots = library.favoriteSlots;
-  if (favoriteSlots && Object.hasOwn(favoriteSlots, key)) {
-    const rest = { ...favoriteSlots };
-    delete rest[key];
-    favoriteSlots = Object.keys(rest).length ? rest : undefined;
-  }
-  return { ...library, customTimeframes: list.length ? list : undefined, favorites, favoriteSlots };
+  const remaining = library.favorites.includes(key) ? toggleChartFavorite(library, key) : library;
+  return { ...remaining, customTimeframes: list.length ? list : undefined };
 }
 
 function validCustomTimeframes(value?: Timeframe[]) {
@@ -317,12 +338,32 @@ function validFavoriteSlots(favorites: string[], slots?: Record<string, number>)
     new Set(Object.values(slots)).size === favorites.length;
 }
 
+function validFavoriteGroups(library: ChartLibrary) {
+  const groups = library.favoriteGroups;
+  if (groups === undefined) return true;
+  if (!Array.isArray(groups)) return false;
+  const taken = new Set<string>();
+  const pinned = new Set(library.favorites);
+  for (const group of groups) {
+    if (!group || typeof group.id !== 'string' || !group.id.startsWith('group:') || !pinned.has(group.id) ||
+        taken.has(group.id) || typeof group.label !== 'string' || !group.label.trim() || group.label.length > 32 ||
+        !Array.isArray(group.members)) return false;
+    taken.add(group.id);
+    for (const key of group.members) {
+      if (typeof key !== 'string' || key.startsWith('group:') || taken.has(key) ||
+          !pinned.has(key) && !key.startsWith('drawingTemplate:')) return false;
+      taken.add(key);
+    }
+  }
+  return true;
+}
+
 export function validChartLibrary(value: ChartLibrary) {
   return !!value && (value.actionsMigrated === undefined || typeof value.actionsMigrated === 'boolean') &&
     validIndicatorDefaults(value.indicatorDefaults) && validBuilderDefaults(value.builderDefaults) && validDrawingLibrary(value.drawingDefaults) &&
     validDrawingTemplates(value.drawingTemplates) && Array.isArray(value.favorites) && value.favorites.every(id => typeof id === 'string' && !!id) &&
     new Set(value.favorites).size === value.favorites.length && validFavoriteSlots(value.favorites, value.favoriteSlots) &&
-    validFavoriteSeparators(value.favoriteSeparators) && validDrawingFavorites(value.drawingFavorites) &&
+    validFavoriteGroups(value) && validFavoriteSeparators(value.favoriteSeparators) && validDrawingFavorites(value.drawingFavorites) &&
     validCustomTimeframes(value.customTimeframes) &&
     Array.isArray(value.templates) && value.templates.every(template => template && typeof template.id === 'string' && !!template.id &&
       typeof template.name === 'string' && !!template.name.trim() &&

@@ -1,4 +1,5 @@
 import { comparePins, togglePin } from '../pinOrder.ts';
+import { WatchArrow } from './WatchArrow.tsx';
 import type { CSSProperties } from 'react';
 import type { PanelSize } from '../workspace.ts';
 import type { ApplyAction } from '../useWorkspace.ts';
@@ -687,12 +688,6 @@ function WatchEditor({ editor, data, defaultFolder, onClose, update, onShare }: 
       {editor.item && <button type="button" onClick={() => onShare(editor)}>Share</button>}
     </div>
   </form>;
-}
-
-function WatchArrow({ direction }: { direction: 'left' | 'right' }) {
-  return <svg className="market-watch-arrow" data-direction={direction} viewBox="0 0 16 16" aria-hidden="true">
-    <path d="M3.5 8h8m-4-4 4 4-4 4" />
-  </svg>;
 }
 
 function WatchShare({ target, data, close }: { target: ExistingItem; data: MarketData; close: () => void }) {

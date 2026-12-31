@@ -75,7 +75,7 @@ const market = fields('symbol activeMetricsProfile', {
 
 const average = fields('on period type source color lowerTf behindPrice');
 const visibility = fields('on from to');
-const indicatorDefaults = fields('period color width behindPrice colorByBar abovePrice visibleOn', {
+const indicatorDefaults = fields('period color width behindPrice colorByBar abovePrice paneRatio visibleOn', {
   study: dictionary(), outputs: fields('legendValues dataBox hideInputs lineStyle precision axisBadges'),
   kma: fields('axisBadges', { lines: { '1D': average, '1W': average, '1M': average, '5m': average } }),
   rs: fields('benchmark months newHigh newHighBeforePrice crossovers offset down newHighColor newHighBeforePriceColor', { averages: average }),
@@ -104,6 +104,7 @@ const chart = {
   chartView: dictionary(fields('symbol interval follow bars offset from to anchorTime anchorPosition scale priceLow priceHigh')),
 };
 const library = fields('favorites favoriteSeparators customTimeframes actionsMigrated', {
+  favoriteGroups: fields('id label members'),
   templates: fields('name icon symbol timeframe id', { settings: template, view: fields('bars offset') }),
   favoriteSlots: dictionary(), drawingFavorites: dictionary(), drawingDefaults: dictionary(drawing),
   drawingTemplates: dictionary(fields('name', drawing)), indicatorDefaults: dictionary(indicatorDefaults),
@@ -151,6 +152,7 @@ function sharedSettings(settings?: TemplateSettings) {
 function sharedLibrary(value: ChartLibrary) {
   return {
     ...value, favorites: value.favorites.filter(key => !privateFavorite(key)),
+    favoriteGroups: value.favoriteGroups?.map(group => ({ ...group, members: group.members.filter(key => !privateFavorite(key)) })),
     favoriteSlots: value.favoriteSlots && Object.fromEntries(Object.entries(value.favoriteSlots).filter(([key]) => !privateFavorite(key))),
     templates: value.templates.map(item => ({ ...item, settings: sharedSettings(item.settings) })),
   };
@@ -218,6 +220,10 @@ function restoreLibrary(local?: ChartLibrary, remote?: ChartLibrary) {
   if (!saved.length && !local.builderDefaults) return remote;
   const result = { ...(remote ?? DEFAULT_CHART_LIBRARY), builderDefaults: local.builderDefaults };
   result.favorites = insertLocal(result.favorites, local.favorites, privateFavorite);
+  result.favoriteGroups = result.favoriteGroups?.map(group => {
+    const members = local.favoriteGroups?.find(item => item.id === group.id)?.members;
+    return members ? { ...group, members: insertLocal(group.members, members, privateFavorite) } : group;
+  });
   if (result.favoriteSlots) {
     const slots = { ...result.favoriteSlots };
     const taken = new Set(Object.values(slots));

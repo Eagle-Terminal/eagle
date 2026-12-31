@@ -198,7 +198,10 @@ test('native studies, drawing templates, metrics profiles and structured screene
   const lib = local.chartLibrary!;
   const { id, kind, ...defaults } = newIndicator('rsline', 'rs');
   lib.indicatorDefaults = { rsline: defaults };
-  lib.templates[0].settings.indicators.push(newIndicator('kma', 'kma'));
+  lib.templates[0].settings.indicators.push({ ...newIndicator('rsline', 'rs-pane'), abovePrice: true, paneRatio: 1.8 });
+  lib.favorites.push('group:first');
+  lib.favoriteSlots!['group:first'] = 3;
+  lib.favoriteGroups = [{ id: 'group:first', label: '📊', members: ['action:add'] }];
   lib.drawingTemplates = { text: [{ name: 'Annotation', style: BASE_STYLE, options: BASE_OPTIONS }] };
   lib.drawingFavorites = { AAPL: ['line'] };
   const page = local.looseDashboards[0];
