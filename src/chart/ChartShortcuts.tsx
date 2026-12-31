@@ -7,12 +7,15 @@ import { ActionMenu, contextMenuHandlers } from '../ActionMenu.tsx';
 // Fires on pointerdown so the action lands even when a re-render would otherwise
 // move the menu out from under the pointer before the click resolves; onClick
 // keeps keyboard activation working.
-function ToolbarMenuItem({ icon, label, run, close }: { icon: ReactNode; label: string; run: () => void; close: () => void }) {
+function ToolbarMenuItem({ icon, label, active, run, close }: {
+  icon?: ReactNode; label: string; active?: boolean; run: () => void; close: () => void;
+}) {
   const act = () => { run(); close(); };
-  return <button type="button" role="menuitem" tabIndex={-1} className="chart-toolbar-menu-item"
+  return <button type="button" role="menuitem" tabIndex={-1} className="chart-toolbar-menu-item" aria-current={active || undefined} title={label}
     onPointerDown={event => { if (event.button === 0) { event.preventDefault(); act(); } }}
     onClick={event => { if (event.detail === 0) act(); }}>
-    <span className="chart-menu-icon" aria-hidden="true">{icon}</span>{label}
+    {icon && <span className="chart-menu-icon" aria-hidden="true">{icon}</span>}
+    <span className="chart-toolbar-label">{label}</span>
   </button>;
 }
 
@@ -179,18 +182,24 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, groups, saveGroup
         saveGroup(editor.label, editor.id);
         setEditor(null);
       }}>
-        <input aria-label="Group name or emoji" placeholder="Name or emoji" autoFocus maxLength={32}
-          value={editor.label} onChange={event => setEditor({ ...editor, label: event.target.value })} />
-        <button type="submit" disabled={!editor.label.trim()}>{editor.id ? 'Save' : 'Create'}</button>
+        <strong className="chart-group-title">{editor.id ? 'Edit group' : 'Create group'}</strong>
+        <div className="create-fields">
+          <input aria-label="Group name or emoji" placeholder="Name or emoji" maxLength={32}
+            value={editor.label} onChange={event => setEditor({ ...editor, label: event.target.value })} />
+          <button type="submit" className="create-submit" disabled={!editor.label.trim()}>{editor.id ? 'Save' : 'Create'}</button>
+        </div>
       </form>
     </ActionMenu>}
-    {opened && <ActionMenu anchor={opened.anchor} label={opened.item.label} onClose={() => setOpened(null)}>
-      <strong className="chart-group-title">{opened.item.label}</strong>
-      {!groups.get(opened.item.key)?.length && <span>Drag favorites here</span>}
-      {groups.get(opened.item.key)?.map(item => <div key={item.key} className="chart-group-row">
-        <ToolbarMenuItem icon={item.icon ?? item.short} label={item.label}
+    {opened && <ActionMenu anchor={opened.anchor} label={opened.item.label} onClose={() => setOpened(null)}
+      maxHeight={320} pinnedHeader={<strong className="chart-group-title">{opened.item.label}</strong>}>
+      {!groups.get(opened.item.key)?.length && <p className="chart-menu-empty">Drag favorites here</p>}
+      {groups.get(opened.item.key)?.map(item => <div key={item.key} className="chart-menu-item chart-group-row">
+        <ToolbarMenuItem icon={item.icon} label={item.label} active={isActive(item)}
           run={() => item.activate(opened.anchor)} close={() => setOpened(null)} />
-        <button type="button" role="menuitem" title="Move out" aria-label={`Move ${item.label} out of group`} onClick={() => moveOut(item.key)}>↗</button>
+        <button type="button" role="menuitem" tabIndex={-1} className="chart-group-return" title="Move back to toolbar"
+          aria-label={`Move ${item.label} out of group`} onClick={() => moveOut(item.key)}>
+          <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7" /></svg>
+        </button>
       </div>)}
     </ActionMenu>}
   </>;

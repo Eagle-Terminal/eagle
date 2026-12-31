@@ -1307,7 +1307,7 @@ describe('grade do dashboard no Eagle', () => {
   it('agrupa favoritos por arraste e continua com os atalhos ao remover o grupo', async () => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
-    state.chartLibrary = { favorites: ['type:candlestick', 'timeframe:1W'], templates: [] };
+    state.chartLibrary = { favorites: ['type:candlestick', 'timeframe:1W', 'timeframe:4h'], templates: [] };
     localStorage.setItem(storageKey, JSON.stringify(state));
     seedSymbol('AAPL');
     const grid = await open();
@@ -1326,8 +1326,18 @@ describe('grade do dashboard no Eagle', () => {
     assert.equal(toolbar.querySelector('[aria-label="Weekly"]'), null);
     const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
     assert.deepEqual(saved.chartLibrary?.favoriteGroups?.[0].members, ['timeframe:1W']);
+    const fourHours = byLabel('240 minutes (4 hours)', toolbar);
+    await pointer(fourHours, 'pointerdown', 121, 10);
+    await pointer(fourHours, 'pointermove', x, 10);
+    await pointer(fourHours, 'pointerup', x, 10);
     await click(group);
-    await click(grid.querySelector('[role="menu"][aria-label="📈"] .chart-toolbar-menu-item')!);
+    const menu = grid.querySelector('[role="menu"][aria-label="📈"]')!;
+    assert.equal(menu.querySelector('.chart-group-title')?.textContent, '📈');
+    assert.deepEqual([...menu.querySelectorAll('.chart-toolbar-menu-item')].map(item => item.textContent),
+      ['Weekly', '240 minutes (4 hours)']);
+    await click(byLabel('Move 240 minutes (4 hours) out of group', menu));
+    assert.ok(byLabel('240 minutes (4 hours)', toolbar));
+    await click(keylessButton('Weekly', menu));
     assert.equal(savedPanels()?.[0].chartSettings?.timeframe, '1W');
     await dispatch(group, new window.MouseEvent('contextmenu', { bubbles: true }));
     await click(byLabel('Options for 📈', grid).querySelector('button:last-child')!);
