@@ -1567,7 +1567,7 @@ export function parseWorkspace(value: string): Workspace | null {
       ...workspace,
       folders: workspace.folders.map(withMarketsDashboard),
     });
-    const unified = complete.accountMarket ? withAccountMarket(complete, complete.accountMarket) : migrateAccountMarket(complete);
+    const unified = migrateAccountMarket(complete);
     if (unified.accountMarket && !validMarketData(unified.accountMarket)) return null;
     return unified;
   } catch { return null; }

@@ -60,8 +60,9 @@ function mergeList(a: WatchList, b: WatchList): WatchList {
 
 function unusedId(id: string, taken: Set<string>) {
   let index = 1;
-  while (taken.has(id + ':' + index)) index++;
-  return id + ':' + index;
+  const candidate = () => id.slice(0, 79 - String(index).length) + '-' + index;
+  while (taken.has(candidate())) index++;
+  return candidate();
 }
 
 // A copied dashboard can contain the same id with a different name. Retain
@@ -141,7 +142,7 @@ function mergeBook(left: NoteBook, right: NoteBook): NoteBook {
   for (const folder of right.folders) if (!folders.some(item => item.id === folder.id)) folders.push(folder);
   for (const key of noteItemOrder(right)) {
     const id = key.startsWith('note:') && renamed.get(key.slice(5));
-    const item = id ? 'note:' + id as const : key;
+    const item = id ? `note:${id}` as const : key;
     if (!order.includes(item)) order.push(item);
   }
   return { entries, folders, order };
@@ -150,7 +151,7 @@ function mergeBook(left: NoteBook, right: NoteBook): NoteBook {
 // Called only on fresh JSON. Once upgraded the account is authoritative, so
 // opening an old panel or deleting a list cannot re-import an obsolete copy.
 export function migrateAccountMarket(state: Workspace): Workspace {
-  if (state.accountMarket) return state;
+  if (state.accountMarket) return withAccountMarket(state, state.accountMarket);
   const pages = [...state.looseDashboards, ...state.folders.flatMap(folder => folder.dashboards)];
   const markets = pages.flatMap(page => page.marketData ? [page.marketData] : []);
   const panels = pages.flatMap(page => page.panels?.flatMap(panel => panel.watchlist ? [panel.watchlist] : []) ?? []);
@@ -166,8 +167,20 @@ export function migrateAccountMarket(state: Workspace): Workspace {
     if (source.favoriteNoteTools) account.favoriteNoteTools = union(account.favoriteNoteTools, source.favoriteNoteTools);
     if (source.assetClasses) account.assetClasses = { ...source.assetClasses, ...account.assetClasses };
     if (source.metricsClassTemplates) account.metricsClassTemplates = { ...source.metricsClassTemplates, ...account.metricsClassTemplates };
-    if (source.metricsProfiles) account.metricsProfiles = [...(account.metricsProfiles ?? []),
-      ...source.metricsProfiles.filter(item => !account.metricsProfiles?.some(profile => profile.id === item.id))];
+    if (source.metricsProfiles) {
+      const profiles = [...(account.metricsProfiles ?? [])];
+      for (const profile of source.metricsProfiles) {
+        if (profiles.some(item => item.id === profile.id)) continue;
+        let name = profile.name;
+        let suffix = 1;
+        while (profiles.some(item => item.name.trim().toLowerCase() === name.trim().toLowerCase())) {
+          const label = ' (' + ++suffix + ')';
+          name = profile.name.slice(0, 80 - label.length) + label;
+        }
+        profiles.push({ ...profile, name });
+      }
+      account.metricsProfiles = profiles;
+    }
     if (source.customIndexes) account.customIndexes = [...(account.customIndexes ?? []),
       ...source.customIndexes.filter(item => !account.customIndexes?.some(index => index.id === item.id))];
   }
