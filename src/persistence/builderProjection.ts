@@ -6,6 +6,7 @@ import { MAX_PANEL_SOURCE, type CatalogEntry } from '../dashboard/catalog.ts';
 import { DEFAULT_MARKET, type WatchlistState, type MarketData } from '../dashboard/marketData.ts';
 import { compileWatchFormula, MAX_WATCH_DEPTH, MAX_WATCH_FORMULA_LENGTH, watchFieldNames } from '../dashboard/watchFormula.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
+import { accountMarket, withAccountMarket } from '../dashboard/accountMarket.ts';
 import { allDashboards, initialWorkspace, MAX_NAME_LENGTH, parseWorkspace, type Dashboard, type DashboardPanel, type Workspace } from '../workspace.ts';
 import { isWorkspaceKey, stableJson, type WorkspaceDocuments } from './workspaceProtocol.ts';
 
@@ -29,6 +30,7 @@ type Links = {
 };
 type ChartLinks = {
   favorites: Placed<string>[];
+  groups?: Record<string, string>;
   slots: Record<string, number>;
   defaults: Record<string, IndicatorDefaults>;
   templates: { id: string; indicators: Placed<Indicator>[] }[];
@@ -111,11 +113,11 @@ function panel(item: DashboardPanel): DashboardPanel {
 // Select only the settings of the Builder indicator. Its executable source
 // exists once, in the associated saved project or installation.
 function settings(item: IndicatorDefaults, files: Files): IndicatorDefaults {
-  const { period, color, width, behindPrice, colorByBar, abovePrice, builder, outputs, visibleOn, visibility } = item;
+  const { period, color, width, behindPrice, colorByBar, abovePrice, paneRatio, builder, outputs, visibleOn, visibility } = item;
   check(builder && files.get(builder.id)?.type === 'Indicator');
   const { id, name, inputs, overrideColor, overrideWidth } = builder;
   const { legendValues, dataBox, hideInputs, lineStyle, precision, axisBadges } = outputs ?? {};
-  return { period, color, width, behindPrice, colorByBar, abovePrice, visibleOn,
+  return { period, color, width, behindPrice, colorByBar, abovePrice, paneRatio, visibleOn,
     builder: { id, name, inputs, overrideColor, overrideWidth },
     outputs: outputs && { legendValues, dataBox, hideInputs, lineStyle, precision, axisBadges },
     visibility: visibility && Object.fromEntries(Object.entries(visibility).map(([unit, { on, from, to }]) =>
@@ -160,7 +162,7 @@ function metricIds(data: WatchlistState | undefined, files: Files) {
   return ids;
 }
 
-function links(page: Dashboard, files: Files, installed: Set<string>): Links | undefined {
+function links(page: Dashboard, files: Files, installed: Set<string>, shared: boolean): Links | undefined {
   const items = page.panels ?? [];
   const panels = placed(items, panelKind, panel);
   for (const { value } of panels) check(installed.has(value.kind));
@@ -168,10 +170,10 @@ function links(page: Dashboard, files: Files, installed: Set<string>): Links | u
   for (const item of items) {
     const indicators = item.chartSettings && studies(item.chartSettings, files);
     if (indicators?.length) charts.push({ id: item.id, indicators });
-    const metrics = metricIds(item.watchlist, files);
+    const metrics = shared ? [] : metricIds(item.watchlist, files);
     if (metrics.length) lists.push({ id: item.id, metrics });
   }
-  const metrics = metricIds(page.marketData, files);
+  const metrics = shared ? [] : metricIds(page.marketData, files);
   if (panels.length || charts.length || lists.length || metrics.length)
     return { dashboardId: page.id, panels, charts, lists, metrics };
 }
@@ -185,7 +187,10 @@ function chartLinks(value: ChartLibrary, files: Files): ChartLinks | undefined {
     const indicators = studies(item.settings, files);
     return indicators.length ? [{ id: item.id, indicators }] : [];
   });
-  if (favorites.length || templates.length || Object.keys(defaults).length) return { favorites, slots, defaults, templates };
+  const groups = Object.fromEntries((value.favoriteGroups ?? []).flatMap(group =>
+    group.members.filter(favorite).map(key => [key, group.id])));
+  if (favorites.length || templates.length || Object.keys(defaults).length)
+    return { favorites, slots, defaults, templates, ...(Object.keys(groups).length ? { groups } : {}) };
 }
 
 export function projectBuilder({ state, projects, library }: BuilderState): WorkspaceDocuments {
@@ -222,8 +227,12 @@ export function projectBuilder({ state, projects, library }: BuilderState): Work
     const { closed, favorites, sections, order } = state.catalogPreferences;
     docs['builder.preferences'] = { closed, favorites, sections, order };
   }
+  if (state.accountMarket) {
+    const ids = metricIds(state.accountMarket, files);
+    if (ids.length) docs['builder.metrics'] = { ids };
+  }
   for (const page of allDashboards(state)) {
-    const value = links(page, files, installed);
+    const value = links(page, files, installed, !!state.accountMarket);
     if (value) put('links', page.id, value);
   }
   const chart = state.chartLibrary && chartLinks(state.chartLibrary, files);
@@ -264,7 +273,12 @@ function decode(docs: WorkspaceDocuments) {
       Array.isArray(value.charts) && Array.isArray(value.lists) && Array.isArray(value.metrics));
     pages.set(value.dashboardId, value);
   }
-  return { projects, installations, files, apps, preferences, pages, chart };
+  const accountIds = docs['builder.metrics']?.ids as string[] | undefined;
+  if (accountIds !== undefined) {
+    check(Array.isArray(accountIds) && accountIds.length > 0 &&
+      [...pages.values()].every(page => !page.metrics.length && !page.lists.length));
+  }
+  return { projects, installations, files, apps, preferences, pages, chart, accountIds };
 }
 
 export function assertBuilderOwners(state: Workspace, docs: WorkspaceDocuments) {
@@ -356,6 +370,15 @@ function restoreChart(local: ChartLibrary, chart?: ChartLinks): ChartLibrary {
       chart?.slots[id] ?? i : local.favoriteSlots?.[id] ?? i]));
     owner(new Set(Object.values(result.favoriteSlots)).size === favorites.length);
   }
+  if (local.favoriteGroups) {
+    result.favoriteGroups = local.favoriteGroups.map(group => {
+      const members = group.members.filter(key => !favorite(key));
+      for (const key of favorites) {
+        if (chart?.groups?.[key] === group.id) members.push(key);
+      }
+      return { ...group, members };
+    });
+  }
   delete result.builderDefaults;
   if (chart && Object.keys(chart.defaults).length) result.builderDefaults = chart.defaults;
   return result;
@@ -373,7 +396,7 @@ export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): B
   const parsed = decode(docs);
   const { projects, installations, files, apps, preferences, pages, chart } = parsed;
   requireOwners(local.state, parsed);
-  const state = { ...local.state };
+  let state = { ...local.state };
   if (apps.length) state.catalogApps = apps;
   else delete state.catalogApps;
   if (preferences) state.catalogPreferences = preferences;
@@ -382,6 +405,13 @@ export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): B
   state.looseDashboards = state.looseDashboards.map(update);
   state.folders = state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(update) }));
   if (state.chartLibrary || chart) state.chartLibrary = restoreChart(state.chartLibrary ?? DEFAULT_CHART_LIBRARY, chart);
+  const legacyIds = [...pages.values()].flatMap(page => [...page.metrics, ...page.lists.flatMap(list => list.metrics)]);
+  const ids = parsed.accountIds ?? [...new Set(legacyIds)].sort();
+  if (state.accountMarket || parsed.accountIds) {
+    const data = state.accountMarket ?? allDashboards(local.state).find(page => page.marketData)?.marketData ?? DEFAULT_MARKET;
+    const updated = restoreMetrics(data, ids, old, files);
+    state = withAccountMarket(state, accountMarket(updated));
+  }
   const restored = parseWorkspace(serializeWorkspace(state));
   check(restored);
   // Save performs a byte-order comparison with the open editor's baseline.
@@ -391,14 +421,27 @@ export function hydrateBuilder(local: BuilderState, docs: WorkspaceDocuments): B
     const saved = previous.get(item.id);
     return saved && stableJson(script(saved)) === stableJson(item) ? saved : item;
   }), library: { ...local.library, installations } };
-  check(stableJson(projectBuilder(result)) === stableJson(docs));
+  const projected = projectBuilder(result);
+  if (legacyIds.length && !parsed.accountIds) {
+    // Older Builder documents stored the same metric links on individual panels.
+    // Validate the legacy links before comparing the upgraded account binding.
+    validateBuilder(docs);
+    check(stableJson(projected['builder.metrics']) === stableJson({ ids }));
+    for (const [id, page] of pages) {
+      const keyName = key('links', id);
+      if (page.panels.length || page.charts.length) projected[keyName] = { ...projected[keyName], lists: page.lists, metrics: page.metrics };
+      else projected[keyName] = docs[keyName];
+    }
+    delete projected['builder.metrics'];
+  }
+  check(stableJson(projected) === stableJson(docs));
   return result;
 }
 
 // A pending write can outlive a dashboard that the user later removed.
 // Validate it without requiring that dashboard to exist on this browser.
 export function validateBuilder(docs: WorkspaceDocuments) {
-  const { projects, installations, apps, preferences, pages, chart, files } = decode(docs);
+  const { projects, installations, apps, preferences, pages, chart, files, accountIds } = decode(docs);
   const state = initialWorkspace();
   state.catalogApps = apps;
   state.catalogPreferences = preferences;
@@ -423,6 +466,7 @@ export function validateBuilder(docs: WorkspaceDocuments) {
     checkMetricBindings(ids, files);
     return [...ids].sort();
   }
+  if (accountIds) expected['builder.metrics'] = { ids: metrics(accountIds) };
   for (const [id, page] of pages) {
     const panels = placements(page.panels, item => {
       check(installed.has(item.kind));
@@ -447,7 +491,11 @@ export function validateBuilder(docs: WorkspaceDocuments) {
     for (const [id, slot] of Object.entries(chart.slots)) {
       check(favorites.some(item => item.value === id) && Number.isSafeInteger(slot) && slot >= 0);
     }
-    expected['builder.chart'] = { favorites, slots: chart.slots, defaults, templates: chart.templates.map(indicators) };
+    for (const [id, group] of Object.entries(chart.groups ?? {})) {
+      check(favorites.some(item => item.value === id) && typeof group === 'string' && group.startsWith('group:'));
+    }
+    expected['builder.chart'] = { favorites, slots: chart.slots, defaults, templates: chart.templates.map(indicators),
+      ...(chart.groups ? { groups: chart.groups } : {}) };
   }
   check(stableJson(expected) === stableJson(docs));
 }

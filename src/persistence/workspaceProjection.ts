@@ -4,7 +4,9 @@ import { APP_CATALOG } from '../dashboard/catalog.ts';
 import { COMPANY_COLUMNS, DEFAULT_MARKET } from '../dashboard/marketData.ts';
 import type { MarketData, WatchlistState } from '../dashboard/marketData.ts';
 import { serializeWorkspace } from '../dashboard/workspaceCompatibility.ts';
-import { allDashboards, keepWorkspaceView, parseWorkspace, workspaceView } from '../workspace.ts';
+import { accountKeys, accountMarket, marketView as localView } from '../dashboard/accountMarket.ts';
+import type { AccountMarket } from '../dashboard/accountMarket.ts';
+import { allDashboards, initialWorkspace, keepWorkspaceView, parseWorkspace, workspaceView } from '../workspace.ts';
 import type { AssetAlert, Dashboard, DashboardPanel, Workspace } from '../workspace.ts';
 import { isWorkspaceKey, stableJson, type WorkspaceDocuments } from './workspaceProtocol.ts';
 
@@ -50,7 +52,7 @@ const rule = fields('condition threshold color');
 const columns = fields('id metricKey width label coloredText coloredBackground showBoolean formula booleanFormula formulaMode divider', {
   textRules: rule, backgroundRules: rule, booleanComparison: fields('condition threshold'), booleanValues: dictionary(),
 });
-const watchlist = fields('comparisonSymbols themeWatchlists listId pinnedWatchSymbols hasWatchlistPages hasUniverseDefaults hasEmptyMarketDefaults treeCollapsed treeOnRight treeResizable treeWidth searchAllAssets watchDate', {
+const watchlist = fields('comparisonSymbols themeWatchlists listId pinnedWatchSymbols hasWatchlistPages hasUniverseDefaults hasEmptyMarketDefaults closedWatchFolders treeCollapsed treeOnRight treeResizable treeWidth searchAllAssets watchDate', {
   folders: fields('id name pinned pinOrder parentId closed', { screen }),
   lists: fields('id name pinned pinOrder view folderId symbols favorite flag color', {
     charts: fields('template style interval range direction size count favoriteInterval favoriteRange favoriteIntervals favoriteRanges'),
@@ -75,7 +77,7 @@ const market = fields('symbol activeMetricsProfile', {
 
 const average = fields('on period type source color lowerTf behindPrice');
 const visibility = fields('on from to');
-const indicatorDefaults = fields('period color width behindPrice colorByBar abovePrice visibleOn', {
+const indicatorDefaults = fields('period color width behindPrice colorByBar abovePrice paneRatio visibleOn', {
   study: dictionary(), outputs: fields('legendValues dataBox hideInputs lineStyle precision axisBadges'),
   kma: fields('axisBadges', { lines: { '1D': average, '1W': average, '1M': average, '5m': average } }),
   rs: fields('benchmark months newHigh newHighBeforePrice crossovers offset down newHighColor newHighBeforePriceColor', { averages: average }),
@@ -104,6 +106,7 @@ const chart = {
   chartView: dictionary(fields('symbol interval follow bars offset from to anchorTime anchorPosition scale priceLow priceHigh')),
 };
 const library = fields('favorites favoriteSeparators customTimeframes actionsMigrated', {
+  favoriteGroups: fields('id label members'),
   templates: fields('name icon symbol timeframe id', { settings: template, view: fields('bars offset') }),
   favoriteSlots: dictionary(), drawingFavorites: dictionary(), drawingDefaults: dictionary(drawing),
   drawingTemplates: dictionary(fields('name', drawing)), indicatorDefaults: dictionary(indicatorDefaults),
@@ -151,15 +154,21 @@ function sharedSettings(settings?: TemplateSettings) {
 function sharedLibrary(value: ChartLibrary) {
   return {
     ...value, favorites: value.favorites.filter(key => !privateFavorite(key)),
+    favoriteGroups: value.favoriteGroups?.map(group => ({ ...group, members: group.members.filter(key => !privateFavorite(key)) })),
     favoriteSlots: value.favoriteSlots && Object.fromEntries(Object.entries(value.favoriteSlots).filter(([key]) => !privateFavorite(key))),
     templates: value.templates.map(item => ({ ...item, settings: sharedSettings(item.settings) })),
   };
 }
 
+const accountFields = new Set<string>(accountKeys);
+const accountShape = Object.fromEntries(Object.entries(market).filter(([key]) => accountFields.has(key)));
+const marketView = Object.fromEntries(Object.entries(market).filter(([key]) => !accountFields.has(key)));
+const panelView = Object.fromEntries(Object.entries(watchlist).filter(([key]) => !accountFields.has(key)));
+const emptyAccount = stableJson(select(DEFAULT_MARKET, accountShape));
 const emptyMarket = stableJson(select(DEFAULT_MARKET, market));
 const emptyLibrary = stableJson(DEFAULT_CHART_LIBRARY);
 
-function project(state: Workspace): WorkspaceDocuments {
+function project(state: Workspace, legacy = false): WorkspaceDocuments {
   const docs: WorkspaceDocuments = {};
   function write(key: string, data: object, shape: Fields, baseline?: string) {
     check(isWorkspaceKey(key) && !Object.hasOwn(docs, key));
@@ -171,14 +180,15 @@ function project(state: Workspace): WorkspaceDocuments {
     version: 1, looseDashboards: state.looseDashboards.map(id),
     folders: state.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(id) })),
   }, navigation);
+  if (!legacy && state.accountMarket) write('account.market', state.accountMarket, accountShape, emptyAccount);
   for (const page of allDashboards(state)) {
     const panels = page.panels?.filter(item => !privatePanel(item));
     write('dashboard.' + page.id, { ...page, panels: panels?.length ? panels : undefined }, dashboard);
-    if (page.marketData) write('market.' + page.id, page.marketData, market, emptyMarket);
+    if (page.marketData) write('market.' + page.id, legacy ? page.marketData : localView(page.marketData), legacy ? market : marketView, legacy ? emptyMarket : undefined);
     for (const item of panels ?? []) {
       if (item.kind === 'chart') write(panelKey('chart', page.id, item.id),
         { chartSettings: sharedSettings(item.chartSettings), chartView: item.chartView }, chart);
-      if (item.watchlist) write(panelKey('watchlist', page.id, item.id), item.watchlist, watchlist);
+      if (item.watchlist) write(panelKey('watchlist', page.id, item.id), legacy ? item.watchlist : localView(item.watchlist), legacy ? watchlist : panelView, '{}');
     }
   }
   if (state.chartLibrary) write('chartLibrary', sharedLibrary(state.chartLibrary), library, emptyLibrary);
@@ -218,6 +228,10 @@ function restoreLibrary(local?: ChartLibrary, remote?: ChartLibrary) {
   if (!saved.length && !local.builderDefaults) return remote;
   const result = { ...(remote ?? DEFAULT_CHART_LIBRARY), builderDefaults: local.builderDefaults };
   result.favorites = insertLocal(result.favorites, local.favorites, privateFavorite);
+  result.favoriteGroups = result.favoriteGroups?.map(group => {
+    const members = local.favoriteGroups?.find(item => item.id === group.id)?.members;
+    return members ? { ...group, members: insertLocal(group.members, members, privateFavorite) } : group;
+  });
   if (result.favoriteSlots) {
     const slots = { ...result.favoriteSlots };
     const taken = new Set(Object.values(slots));
@@ -248,25 +262,26 @@ function restoreLists(local: WatchlistState | undefined, remote: WatchlistState 
   for (const list of remote.lists) list.history = lists.get(list.id)?.history;
 }
 
-function restoreMarket(local?: MarketData, remote?: MarketData) {
+function restoreMarket(local?: MarketData, remote?: MarketData, account?: AccountMarket) {
   if (!local && !remote) return;
   // A deleted market document resets the shared settings. Keep notes,
   // installed metrics, strategy selections and provider data on this device.
   const data = { ...local, notes: local?.notes ?? {} } as MarketData;
   for (const key of Object.keys(market)) delete data[key as keyof MarketData];
-  Object.assign(data, remote ?? select(DEFAULT_MARKET, market));
+  Object.assign(data, account ?? select(DEFAULT_MARKET, market), remote);
+  if (account) data.folders = [];
   const hasCompanyColumns = [...data.lists, ...(data.columnTemplates ?? [])].some(list =>
     list.columns?.some(column => Object.hasOwn(COMPANY_COLUMNS, column.id)));
   if (hasCompanyColumns) data.retainCompanyColumns = true;
   else delete data.retainCompanyColumns;
-  restoreLists(local, data);
+  if (!account) restoreLists(local, data);
   return data;
 }
 
 const privateOptions = ['strategyFolderId', 'strategyColumns', 'strategyTreeCollapsed', 'resultColumns',
   'resultPeriod', 'positionSize', 'openPositions'] as const;
 
-function restorePanels(local: Dashboard, remote?: Dashboard) {
+function restorePanels(local: Dashboard, remote?: Dashboard, shared = false) {
   const panels = remote?.panels ?? [];
   const byId = new Map(panels.map(item => [item.id, item]));
   for (const old of local.panels ?? []) {
@@ -277,7 +292,7 @@ function restorePanels(local: Dashboard, remote?: Dashboard) {
     const match = byId.get(old.id);
     const target = match?.kind === old.kind ? match : undefined;
     restoreSettings(old.chartSettings, target?.chartSettings);
-    restoreLists(old.watchlist, target?.watchlist);
+    if (!shared) restoreLists(old.watchlist, target?.watchlist);
     for (const key of privateOptions) {
       if (old[key] === undefined) continue;
       if (!target) throw new LocalDependencyError();
@@ -287,12 +302,22 @@ function restorePanels(local: Dashboard, remote?: Dashboard) {
   if (remote && local.panels?.some(privatePanel)) remote.panels = insertLocal(panels, local.panels, privatePanel);
 }
 
-function protectDeleted(local: Dashboard) {
-  restorePanels(local);
+function protectDeleted(local: Dashboard, shared: boolean) {
+  restorePanels(local, undefined, shared);
   const data = local.marketData;
-  restoreLists(data, undefined);
-  if (data && (Object.keys(data.notes).length || data.noteBook || data.favoriteNoteTools?.length ||
-      Object.keys(data.linkStrategies ?? {}).length)) throw new LocalDependencyError();
+  if (!shared) restoreLists(data, undefined);
+  if (data && (Object.keys(data.linkStrategies ?? {}).length || !shared &&
+      (Object.keys(data.notes).length || data.noteBook || data.favoriteNoteTools?.length))) throw new LocalDependencyError();
+}
+
+function hasLegacyLists(documents: WorkspaceDocuments) {
+  return Object.entries(documents).some(([key, value]) =>
+    (key.startsWith('market.') || key.startsWith('watchlist.')) && Object.hasOwn(value, 'lists'));
+}
+
+export function upgradeWorkspaceDocuments(documents: WorkspaceDocuments) {
+  if (!hasLegacyLists(documents)) return documents;
+  return project(hydrateWorkspace(initialWorkspace(), documents));
 }
 
 type Navigation = { folders: { id: string; name: string; dashboards: string[] }[]; looseDashboards: string[] };
@@ -309,6 +334,23 @@ export function hydrateWorkspace(local: Workspace, documents: WorkspaceDocuments
   }
   const nav = read<Navigation>('navigation', navigation);
   check(nav);
+  const legacy = hasLegacyLists(documents);
+  const saved = local.accountMarket ?? allDashboards(local).find(page => page.marketData)?.marketData;
+  const remote = read<AccountMarket>('account.market', accountShape);
+  let account: AccountMarket | undefined;
+  if (legacy && remote) throw Error('Mixed market documents.');
+  if (!legacy && (remote || saved)) {
+    const data = { ...DEFAULT_MARKET, ...remote, notes: saved?.notes ?? {}, noteBook: saved?.noteBook,
+      favoriteNoteTools: saved?.favoriteNoteTools };
+    const hasPrivate = saved?.customWatchMetrics || saved?.noteBook || Object.keys(saved?.notes ?? {}).length ||
+      saved?.favoriteNoteTools?.length || saved?.lists.some(list => Object.keys(list.history ?? {}).length);
+    if (!remote && hasPrivate && !Object.keys(documents).some(key => key.startsWith('market.') || key.startsWith('watchlist.')))
+      throw new LocalDependencyError();
+    if (remote || hasPrivate || Object.keys(documents).some(key => key.startsWith('market.') || key.startsWith('watchlist.'))) {
+      restoreLists(saved, data);
+      account = accountMarket(data);
+    }
+  }
   const previous = new Map(allDashboards(local).map(page => [page.id, page]));
   const seen = new Set<string>();
   function page(id: string) {
@@ -319,20 +361,23 @@ export function hydrateWorkspace(local: Workspace, documents: WorkspaceDocuments
     for (const item of value.panels ?? []) {
       check(!privatePanel(item));
       if (item.kind === 'chart') Object.assign(item, read(panelKey('chart', id, item.id), chart));
-      if (item.kind === 'watchlist') item.watchlist = read(panelKey('watchlist', id, item.id), watchlist);
+      if (item.kind === 'watchlist') {
+        const view = read<WatchlistState>(panelKey('watchlist', id, item.id), legacy ? watchlist : panelView);
+        if (view) item.watchlist = legacy ? view : { ...DEFAULT_MARKET, ...account, ...view, ...(account && { folders: [] }) };
+      }
     }
     const old = previous.get(id);
-    value.marketData = restoreMarket(old?.marketData, read('market.' + id, market));
-    if (old) restorePanels(old, value);
+    value.marketData = restoreMarket(old?.marketData, read('market.' + id, legacy ? market : marketView), account);
+    if (old) restorePanels(old, value, !legacy);
     previous.delete(id);
     return value;
   }
-  const state = { ...local };
+  const state = { ...local, accountMarket: account };
   for (const key of [...Object.keys(defaults), ...Object.keys(toolbar)]) delete state[key as keyof Workspace];
   Object.assign(state, read('preferences', defaults), read('toolbar', toolbar));
   state.looseDashboards = nav.looseDashboards.map(page);
   state.folders = nav.folders.map(folder => ({ ...folder, dashboards: folder.dashboards.map(page) }));
-  for (const orphan of previous.values()) protectDeleted(orphan);
+  for (const orphan of previous.values()) protectDeleted(orphan, !legacy);
   state.chartLibrary = restoreLibrary(local.chartLibrary, read('chartLibrary', library));
   state.assetAlerts = read<{ assetAlerts: AssetAlert[] }>('alerts', alerts)?.assetAlerts;
   const byId = new Map(state.assetAlerts?.map(item => [item.id, item]));
@@ -343,6 +388,6 @@ export function hydrateWorkspace(local: Workspace, documents: WorkspaceDocuments
     target.note = alert.note;
   }
   const restored = parseWorkspace(serializeWorkspace(keepWorkspaceView(state, workspaceView(local))));
-  check(restored && stableJson(project(restored)) === stableJson(documents));
+  check(restored && stableJson(project(legacy ? state : restored, legacy)) === stableJson(documents));
   return restored;
 }

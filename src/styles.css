@@ -1046,6 +1046,8 @@ button:focus-visible, input:focus-visible { outline: 1px solid var(--gold); outl
 .market-watch-table td[data-colored-background] { background: var(--background-rule-color, var(--value-background)); }
 .market-watch-arrow { display: block; width: 16px; height: 16px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.9; stroke-linecap: round; stroke-linejoin: round; }
 .market-watch-arrow[data-direction='left'] { transform: rotate(180deg); }
+.market-watch-arrow[data-direction='up'] { transform: rotate(-90deg); }
+.market-watch-arrow[data-direction='down'] { transform: rotate(90deg); }
 .market-search { position: relative; flex: none; }
 .market-search-results { position: absolute; top: 100%; right: 4px; left: 4px; z-index: 9; max-height: 155px; overflow: hidden auto; border: 1px solid var(--control-line, #333); background: var(--surface-panel, #090909); box-shadow: 0 4px 12px #0009; }
 .market-watch-content .market-search-results { right: auto; width: min(100%, 300px); }

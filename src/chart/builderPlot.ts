@@ -17,7 +17,8 @@ export function builderLines(plan: BuilderPinePlan, result: PineResult) {
         return { value: paint === null ? NaN : value ?? NaN, color: paint ?? undefined };
       }),
       options: { color, lineWidth: plot.width ?? 1, lineStyle: plot.lineStyle ?? 'solid',
-        lastValueBadge: !plot.horizontal, badgeName: plot.label, maxColumnWidth: 5,
+        lastValueBadge: !plot.horizontal, badgeName: plot.label,
+        maxColumnWidth: plot.histogram ? plot.width ?? 1 : 5,
         ...(type === 'area' && { topColor: color.slice(0, 7) + '55', bottomColor: color.slice(0, 7) + '00' }) },
     });
   });

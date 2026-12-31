@@ -52,14 +52,17 @@ test('initial documents are deterministic and ignore local navigation, appearanc
   local.folders[1].dashboards[0].marketData = { ...DEFAULT_MARKET, notes: { AAPL: 'private' }, watchMetrics: { AAPL: { PRICE: 123 } } };
   assert.deepEqual(projectWorkspace(local), docs);
   assert.deepEqual(projectWorkspace(initialWorkspace()), docs);
-  assert.deepEqual(hydrateWorkspace(local, docs), local);
+  assert.deepEqual(hydrateWorkspace(local, docs), parseWorkspace(JSON.stringify(local)));
 });
 
 test('layout, charts, watchlists, screener and preferences survive a JSONB round trip as separate documents', () => {
   const source = example();
   const docs = projectWorkspace(source);
   const target = hydrateWorkspace(initialWorkspace(), JSON.parse(stableJson(docs)));
-  assert.deepEqual(target, json(source));
+  assert.deepEqual(json(target), json(parseWorkspace(JSON.stringify(source))!));
+  assert.ok(docs['account.market']);
+  assert.equal(docs['market.d1'].lists, undefined);
+  assert.equal(docs['watchlist.2.d1.w'].lists, undefined);
   assert.deepEqual(projectWorkspace(target), docs);
   source.looseDashboards[0].panels![0].chartSettings!.timeframe = '1W';
   const after = projectWorkspace(source);
@@ -109,8 +112,9 @@ test('private data stays local when layouts move between folders and shared sett
   const moved = expected.looseDashboards.pop();
   moved.panels[0].chartSettings.timeframe = '1W';
   moved.marketData.flags = { MSFT: 'yellow' };
+  moved.panels[1].watchlist.flags = moved.marketData.flags;
   expected.folders[2].dashboards.push(moved);
-  assert.deepEqual(restored, expected);
+  assert.deepEqual(json(restored), json(parseWorkspace(JSON.stringify(expected))!));
   assert.deepEqual(projectWorkspace(restored), incoming);
   assert.deepEqual(projectWorkspace(local), before);
 });
@@ -148,7 +152,7 @@ test('rejects unknown fields, malformed values, missing links and orphan documen
   check(copy => delete copy['dashboard.d1']);
   check(copy => copy['dashboard.d1'].panels[0].w = 300);
   check(copy => copy['chart.2.d1.a'].chartSettings.appearance.secret = 'unknown');
-  check(copy => copy['market.d1'].lists[0].secret = true);
+  check(copy => copy['account.market'].lists[0].secret = true);
   check(copy => copy['market.d1'].notes = { AAPL: 'hidden' });
   check(copy => copy['watchlist.2.d1.w'].customWatchMetrics = { SPY: 'PRICE' });
   check(copy => copy.navigation.version = 2);
@@ -198,7 +202,10 @@ test('native studies, drawing templates, metrics profiles and structured screene
   const lib = local.chartLibrary!;
   const { id, kind, ...defaults } = newIndicator('rsline', 'rs');
   lib.indicatorDefaults = { rsline: defaults };
-  lib.templates[0].settings.indicators.push(newIndicator('kma', 'kma'));
+  lib.templates[0].settings.indicators.push({ ...newIndicator('rsline', 'rs-pane'), abovePrice: true, paneRatio: 1.8 });
+  lib.favorites.push('group:first');
+  lib.favoriteSlots!['group:first'] = 3;
+  lib.favoriteGroups = [{ id: 'group:first', label: '📊', members: ['action:add'] }];
   lib.drawingTemplates = { text: [{ name: 'Annotation', style: BASE_STYLE, options: BASE_OPTIONS }] };
   lib.drawingFavorites = { AAPL: ['line'] };
   const page = local.looseDashboards[0];
@@ -214,5 +221,5 @@ test('native studies, drawing templates, metrics profiles and structured screene
   data.lists[0].charts = { favoriteRanges: ['1 month'], style: 'Line' };
   page.panels![1].watchlist = watchlistState(data);
   const docs = projectWorkspace(local);
-  assert.deepEqual(hydrateWorkspace(initialWorkspace(), docs), json(local));
+  assert.deepEqual(json(hydrateWorkspace(initialWorkspace(), docs)), json(parseWorkspace(JSON.stringify(local))!));
 });

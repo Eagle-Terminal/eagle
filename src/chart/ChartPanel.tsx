@@ -21,8 +21,9 @@ import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
+import { removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, moveFavoriteToGroup, saveFavoriteGroup, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
+import { WatchArrow } from '../dashboard/WatchArrow.tsx';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
 import { ChartPicker, ChartSettingsMenu, drawingShortcuts } from './ChartMenus.tsx';
 import { CHART_TYPE_ICONS, DRAWING_ICONS } from './chartIcons.tsx';
@@ -120,6 +121,9 @@ type Placement = { series: string; target: PlacedView | null; scale?: { series: 
   /** The panel opened with a view it had saved: its size is known before there are bars. */
   saved?: true };
 
+const PRICE_PANE_RATIO = 4;
+const defaultPaneRatio = (kind: IndicatorKind) => kind === 'rsline' ? 1.25 : kind === 'volume' ? 1 : 1.15;
+
 type ChartSeries = {
   pane: Pane;
   volumePane?: Pane;
@@ -203,7 +207,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
   // The price pane exists before the bars are placed, so a saved price scale applies to bars already in the cache.
   useLayoutEffect(() => {
     if (!chart) return;
-    const pane = chart.addPane({ ratio: 4, minHeight: 0.3, marginTop: 0.14 });
+    const pane = chart.addPane({ ratio: PRICE_PANE_RATIO, minHeight: 0.3, marginTop: 0.14 });
     view.current = { pane, priceBadges: [], countdown: null, results: new StudyResults(), averages: new Map(), relativeStrength: new Map(), technical: new Map() };
     return () => {
       if (view.current?.volumePane) chart.removePane(view.current.volumePane);
@@ -511,7 +515,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       if (!rs || !activeRs.has(id)) continue;
       let study = current.relativeStrength.get(id);
       if (!study) {
-        const pane = chart.addPane({ ratio: 1.25, minHeight: 0.1 });
+        const pane = chart.addPane({ ratio: indicator.paneRatio ?? defaultPaneRatio(indicator.kind), minHeight: 0.1 });
         study = { pane, line: pane.addSeries('line', { hoverHighlight: true, lastValueBadge: true }),
           first: pane.addSeries('line', { lastValueBadge: true }), second: pane.addSeries('line', { lastValueBadge: true }) };
         current.relativeStrength.set(id, study);
@@ -531,7 +535,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       current.volumePane = undefined;
     }
     if (volume) {
-      current.volumePane ??= chart.addPane({ ratio: 1, minHeight: 0.1, format: 'volume' });
+      current.volumePane ??= chart.addPane({ ratio: volume.paneRatio ?? defaultPaneRatio(volume.kind), minHeight: 0.1, format: 'volume' });
       const columns = current.volumePane.series[0] ?? current.volumePane.addSeries('columns', { maxColumnWidth: 5 });
       const inputs = volume.study;
       const up = inputs?.customColors ? String(inputs.up ?? '#22c55e') : appearance.up;
@@ -585,7 +589,7 @@ function useChartSeries(chart: Chart | null, settings: ChartSettings, bars: Bar[
       let study = current.technical.get(indicator.id);
       if (!study) {
         const pane = overlay ? current.pane : chart.addPane({
-          ratio: 1.15, minHeight: 0.1, format: ['evol', 'obv', 'chaikin'].includes(indicator.kind) ? 'volume' : 'price',
+          ratio: indicator.paneRatio ?? defaultPaneRatio(indicator.kind), minHeight: 0.1, format: ['evol', 'obv', 'chaikin'].includes(indicator.kind) ? 'volume' : 'price',
         });
         study = { pane, lines: new Map() };
         current.technical.set(indicator.id, study);
@@ -813,7 +817,6 @@ function ChartLayoutView({ chart, onChart, label, navigationVisibility, staticMo
   dataLine: ReactNode;
 }>) {
   const [layout, setLayout] = useState<LayoutEvent>();
-  const [hoveredPane, setHoveredPane] = useState(-1);
   // A child's layout effect: it listens in the commit that brings the chart, before the first frame emits the layout.
   useLayoutEffect(() => chart?.on('layout', setLayout), [chart]);
   // A resize only moves the group: the buttons keep their identity and are not rendered again.
@@ -826,15 +829,7 @@ function ChartLayoutView({ chart, onChart, label, navigationVisibility, staticMo
   const priceTop = chart?.height && pricePane ? `${100 * pricePane.top / chart.height}%` : undefined;
   return <>
     <ChartView className="chart-panel-canvas" options={CHART_OPTIONS} onChart={onChart}
-      aria-label={label}
-      onPointerMove={event => {
-        if (!chart || !layout || event.pointerType === 'touch') return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        const y = chart.height * (event.clientY - rect.top) / rect.height;
-        setHoveredPane(event.clientX < rect.left || event.clientX >= rect.right ? -1 :
-          layout.panes.findIndex(pane => y >= pane.top && y < pane.top + pane.height));
-      }}
-      onPointerLeave={() => setHoveredPane(-1)}>
+      aria-label={label}>
       {chart && layout && chart.width > 0 && chart.height > 0 && pricePane && pricePane.height > 0 &&
         !staticMode && navigationVisibility !== 'Never' &&
         <fieldset className="chart-navigation" aria-label="Chart navigation" data-visibility={navigationVisibility}
@@ -849,12 +844,11 @@ function ChartLayoutView({ chart, onChart, label, navigationVisibility, staticMo
         if (index === priceIndex || !bounds?.height || !layout.plotWidth || !chart.width || !chart.height) return null;
         const label = indicatorLabel(indicator);
         return <fieldset key={indicator.id} className="chart-indicator-move" aria-label={`${label} position`}
-          data-hovered={index === hoveredPane || undefined}
           style={{ left: `${100 * (layout.plotLeft + layout.plotWidth) / chart.width}%`, top: `${100 * bounds.top / chart.height}%` }}>
           <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={index === 0}
-            onClick={() => moveStudy(indicator.id, -1)}>↑</button>
+            onClick={() => moveStudy(indicator.id, -1)}><WatchArrow direction="up" /></button>
           <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={index === chart.panes.length - 1}
-            onClick={() => moveStudy(indicator.id, 1)}>↓</button>
+            onClick={() => moveStudy(indicator.id, 1)}><WatchArrow direction="down" /></button>
         </fieldset>;
       })}
     </ChartView>
@@ -1221,6 +1215,33 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   });
   const studySeries = useChartSeries(chart, activeSettings, bars, dailyBars, symbol ?? '', builderResults, coveredBenchmarks, placement, scaleZoom,
     history.liveSession, company, events, history.liveThrough, openingRange.bars);
+  // The separator reports pixels. Keep one unit for all panes, including
+  // studies that load after the price pane or are reused by another template.
+  useLayoutEffect(() => {
+    const price = chart?.drawings.pane;
+    if (!chart || !price) return;
+    if (price.options.ratio !== PRICE_PANE_RATIO) price.setRatio(PRICE_PANE_RATIO);
+    for (const indicator of activeIndicators) {
+      const pane = studySeries.get(indicator.id)?.pane;
+      if (!pane || pane === price) continue;
+      const ratio = indicator.paneRatio ?? defaultPaneRatio(indicator.kind);
+      if (pane.options.ratio !== ratio) pane.setRatio(ratio);
+    }
+  }, [chart, activeIndicators, studySeries]);
+  useLayoutEffect(() => {
+    const price = chart?.drawings.pane;
+    if (!chart || !price) return;
+    return chart.on('panes', () => {
+      const base = price.options.ratio;
+      if (base <= 0) return;
+      const ratios = new Map<string, number>();
+      for (const [id, { pane }] of studySeries) {
+        if (pane && pane !== price && pane.options.ratio > 0) ratios.set(id, PRICE_PANE_RATIO * pane.options.ratio / base);
+      }
+      void update(current => ({ ...current, indicators: current.indicators.map(item =>
+        ratios.has(item.id) ? { ...item, paneRatio: ratios.get(item.id) } : item) }));
+    });
+  }, [chart, studySeries, update]);
   const chartReady = !!chart && !!bars.length && !opening;
   useLayoutEffect(() => {
     if (chartReady && symbol) return meter?.mark('chart', symbol);
@@ -1607,12 +1628,24 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
         activate: () => applyDrawingTemplate(tool as ToolId, template) }))),
   ];
   const byKey = new Map(shortcuts.map(item => [item.key, item]));
+  const groupedFavorites = new Set<string>();
+  const groups = new Map<string, Shortcut[]>();
+  for (const group of library.favoriteGroups ?? []) {
+    const members = group.members.flatMap(key => {
+      const item = byKey.get(key);
+      if (!item || !isFavorite(key)) return [];
+      groupedFavorites.add(key);
+      return [item];
+    });
+    groups.set(group.id, members);
+    byKey.set(group.id, { key: group.id, label: group.label, short: group.label, activate: () => {} });
+  }
   const globalFavorites = [...favoritePositions(library)].flatMap(([key, slot]) => {
     const item = byKey.get(key);
-    return item ? [{ item, slot }] : [];
+    return item && !groupedFavorites.has(key) ? [{ item, slot }] : [];
   }).sort((a, b) => a.slot - b.slot);
   const nextSlot = globalFavorites.reduce((max, entry) => Math.max(max, entry.slot), -1) + 1;
-  const drawingFavorites = drawingFavoriteList.flatMap((key, index) => {
+  const drawingFavorites = drawingFavoriteList.filter(key => !groupedFavorites.has(key)).flatMap((key, index) => {
     const item = byKey.get(key);
     return item ? [{ item, slot: nextSlot + index }] : [];
   });
@@ -1674,6 +1707,8 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   return <>
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
+        groups={groups} saveGroup={(label, id) => updateLibrary(current => saveFavoriteGroup(current, label, id))}
+        moveOut={key => updateLibrary(current => moveFavoriteToGroup(current, key))}
         separators={library.favoriteSeparators ?? []}
         move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))}
         toggleSeparator={slot => updateLibrary(current => toggleFavoriteSeparator(current, slot))}

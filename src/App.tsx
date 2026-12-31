@@ -401,7 +401,7 @@ function Terminal({ workspace: { state, apply: saveWorkspace, commitBuilderProje
           onSettings={showSettings} alerts={state.assetAlerts} alertHistory={state.assetAlertTriggers}
           dashboard={dashboard} apply={apply} photo={state.profile?.photo} />
       </div>
-      {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard} dashboards={allItems}
+      {showTicker && <MarketTicker key={dashboard.id} dashboard={dashboard}
         onChange={changes => void apply({ type: 'set-dashboard-ticker', id: dashboard.id, folderId: dashboard.folderId, changes })} />}
     </header>
     <main className="workspace" aria-busy={navigationLoading || undefined} aria-label={auxiliaryPage ?? (dashboard ? `Page ${dashboard.name}` : 'Eagle')}>
