@@ -1,5 +1,5 @@
 import { isIntraday } from './timeframes.ts';
-import { lazy, Suspense, useState } from 'react';
+import { Component, lazy, Suspense, useState } from 'react';
 import { ActionMenu } from '../ActionMenu.tsx';
 import { ColorField } from './ColorPicker.tsx';
 import { INDICATORS, indicatorLabel, indicatorShowsLegendValues, newBuilderIndicator, newIndicator, studyIntervals } from './chartSettings.ts';
@@ -16,10 +16,7 @@ const calculationControls = new Set([
 ]);
 
 const tabs = ['Inputs', 'Style', 'Visibility'] as const;
-const BuilderInputs = lazy(() => import('./BuilderInputs.tsx'));
-
-export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange,
-  builderSource, builderResult }: {
+type IndicatorMenuProps = {
   anchor: HTMLElement;
   point?: { x: number; y: number };
   indicator: Indicator;
@@ -34,7 +31,30 @@ export function IndicatorMenu({ anchor, point, indicator, timeframe, defaults, o
   chooseRange?: () => void;
   builderSource?: string;
   builderResult?: { overlay?: boolean; output?: StudyOutput };
-}) {
+};
+
+// A failed settings render or lazy import must leave the chart mounted. A
+// retry remounts just the menu, including a fresh lazy loader for its inputs.
+export class IndicatorMenu extends Component<IndicatorMenuProps, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return <IndicatorSettings {...this.props} />;
+    return <div className="action-menu" role="alert" style={{ top: '25%', left: '50%', transform: 'translateX(-50%)' }}>
+      <p className="chart-menu-empty">Could not open indicator settings.</p>
+      <button type="button" onClick={() => this.setState({ failed: false })}>Retry</button>
+      <button type="button" onClick={this.props.onClose}>Close</button>
+    </div>;
+  }
+}
+
+function IndicatorSettings({ anchor, point, indicator, timeframe, defaults, onClose, change, replace, save, clear, remove, chooseRange,
+  builderSource, builderResult }: IndicatorMenuProps) {
+  const [BuilderInputs] = useState(() => lazy(() => import('./BuilderInputs.tsx')));
   const [tab, setTab] = useState<typeof tabs[number]>('Inputs');
   const [showDefaults, setShowDefaults] = useState(false);
   const { kind, id, builder } = indicator;

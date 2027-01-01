@@ -232,6 +232,32 @@ it('shows and saves a separate right margin only in Static mode', async () => {
   assert.equal(margin()?.value, '12');
 });
 
+it('isolates an indicator settings failure and retries without replacing the chart', async t => {
+  const service = chartService();
+  t.after(() => service.close());
+  const indicator = newIndicator('ema', 'ema');
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [indicator] });
+  const chart = control.chart!;
+  const label = indicatorLabel(indicator);
+  const anchor = byLabel(label, chart.el);
+  const menu = () => byLabel(label + ' settings');
+  const openMenu = () => dispatch(anchor, new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await openMenu();
+  await key(menu(), 'Escape');
+
+  const position = mock.method(anchor, 'getBoundingClientRect', () => { throw new Error('Settings positioning failed'); });
+  await openMenu();
+  const fallback = document.querySelector<HTMLElement>('[role="alert"]')!;
+  assert.match(fallback.textContent!, /Could not open indicator settings/);
+  assert.ok(chart.el.isConnected);
+  assert.equal(control.chart, chart);
+  position.mock.restore();
+  await click(fallback.querySelector('button')!);
+  assert.ok(menu().querySelector('input'));
+  await key(menu(), 'Escape');
+  assert.equal(control.chart, chart);
+});
+
 it('keeps Builder colors through chart type changes and waits for the first paint of a new timeframe', async t => {
   const service = chartService();
   const script = newScript('Indicator', [], 'indicator("Color", overlay=true)\nbarcolor(close > open ? #00FF00 : #FF6347)');
@@ -256,7 +282,14 @@ it('keeps Builder colors through chart type changes and waits for the first pain
     }
     terminate() {}
   } });
-  const { control } = await open(service, 'AAPL', '1D', { indicators: [newBuilderIndicator(script)] });
+  const indicator = newBuilderIndicator(script);
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [indicator] });
+  const label = indicatorLabel(indicator);
+  await dispatch(byLabel(label, control.chart!.el), new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await act(async () => { await import('./BuilderInputs.tsx'); });
+  const settings = byLabel(label + ' settings');
+  assert.match(settings.textContent!, /This indicator uses the current chart interval/);
+  await key(settings, 'Escape');
   const price = () => control.chart!.panes[0].series.find(series => series.isOhlc)!;
   const colors = price().data.map(bar => bar.color);
   assert.ok(colors.length > 0 && colors.every(Boolean));
