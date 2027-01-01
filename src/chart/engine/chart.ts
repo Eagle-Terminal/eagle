@@ -11,7 +11,7 @@ import { drawBands, drawFill, drawMarkers, drawPriceBoxes, drawSegments, drawTab
 import type { BarInfo } from './drawings/types.ts'
 import type { Rect } from './drawings/geometry.ts'
 import type { Primitive, PrimitiveView } from './primitives.ts'
-import { drawSeries, type Frame } from './render/seriesRender.ts'
+import { drawHistogramBases, drawSeries, type Frame } from './render/seriesRender.ts'
 import { LIGHT_COLORS, THEME, type ChartColors } from './theme.ts'
 import { DrawingController } from './drawings/controller.ts'
 import { badgeDate, drawTimeBadge } from './drawings/render.ts'
@@ -1097,6 +1097,11 @@ export class Chart implements Host {
         // destacada: a mesma linha com 1 px a mais, na mesma posição da ordem
         const drawn = s === this.highlighted && s.options.hoverHighlight ? Object.assign(Object.create(s) as Series, { options: { ...s.options, lineWidth: s.options.lineWidth + 1 } }) : s
         if (y) drawSeries({ ...f, y, price: y === f.y ? f.price : null, to: s.options.projected ? logicalTo : f.to }, drawn)
+      }
+      for (const s of p.series) {
+        if (s.type !== 'columns' || s.options.maxColumnWidth !== 1) continue
+        const y = this.seriesY(p, s)
+        if (y) drawHistogramBases({ ...f, y }, s)
       }
       // marcadores, textos e tabelas em pixels CSS (todos os visíveis: o recorte cuida da faixa)
       const css = layer.css()!

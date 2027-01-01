@@ -268,21 +268,19 @@ function drawColumns(f: Frame, s: Series): void {
     if (!g) groups.set(c, (g = []))
     g.push(i)
   }
-  // A thin histogram shares the line's exact subpixel coordinates. Rounding
-  // a rectangle's center can push its tip past a steep line during zoom.
+  // Keep the histogram on the same projection as the oscillator. A single
+  // stroked path of hundreds of separate segments is expensive to rasterize.
   if (s.options.maxColumnWidth === 1) {
     const zero = f.y(0) * dpr
-    ctx.lineWidth = dpr
-    ctx.lineCap = 'butt'
+    const first = Math.max(0, f.from)
+    const xy = pointsOf(f, s.data, first, last)
     for (const [color, indices] of groups) {
-      ctx.strokeStyle = color
-      ctx.beginPath()
+      ctx.fillStyle = color
       for (const i of indices) {
-        const x = f.x(i) * dpr
-        ctx.moveTo(x, zero)
-        ctx.lineTo(x, f.y((s.data[i] as ValueDatum).value) * dpr)
+        const k = 2 * (i - first)
+        const tip = xy[k + 1]
+        if (tip !== zero) ctx.fillRect(xy[k] - dpr / 2, zero, dpr, tip - zero)
       }
-      ctx.stroke()
     }
     ctx.restore()
     return
@@ -296,6 +294,27 @@ function drawColumns(f: Frame, s: Series): void {
       rect(cx - (w >> 1), Math.min(y, base), w, Math.max(1, Math.abs(base - y)))
     }
   })
+  ctx.restore()
+}
+
+// A line plotted over the histogram can cover small values completely, especially
+// in older history. Keep one colored pixel at zero, on the value's side, without
+// moving the tip, changing the scale or painting gaps and exact zeros.
+export function drawHistogramBases(f: Frame, s: Series): void {
+  if (!s.options.visible || s.type !== 'columns' || s.options.maxColumnWidth !== 1) return
+  const { ctx, dpr } = f
+  const zero = f.y(0) * dpr
+  const end = Math.min(f.to, s.data.length - 1)
+  ctx.save()
+  ctx.globalAlpha = s.options.opacity
+  for (let i = Math.max(0, f.from); i <= end; i++) {
+    const d = s.data[i] as ValueDatum
+    if (!d.color || !Number.isFinite(d.value) || d.value === 0) continue
+    const distance = f.y(d.value) * dpr - zero
+    if (Math.abs(distance) > 3 * dpr) continue
+    ctx.fillStyle = d.color
+    ctx.fillRect(Math.floor(f.x(i) * dpr), Math.round(zero) + (distance < 0 ? -1 : 0), 1, 1)
+  }
   ctx.restore()
 }
 

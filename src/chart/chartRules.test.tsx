@@ -13,7 +13,8 @@ import { PineDraw } from '../builder/pineDraw.ts';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorLabel, indicatorVisible, newBuilderIndicator, newIndicator } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
-import { drawSeries } from './engine/render/seriesRender.ts';
+import { Series } from './engine/model.ts';
+import { drawHistogramBases, drawSeries } from './engine/render/seriesRender.ts';
 import { indicatorWarmup } from './chartView.ts';
 import type { ChartViews, SavedChartView } from './chartView.ts';
 import { timeframeStart } from './barAggregation.ts';
@@ -231,6 +232,32 @@ it('shows and saves a separate right margin only in Static mode', async () => {
   assert.equal(margin()?.value, '12');
 });
 
+it('isolates an indicator settings failure and retries without replacing the chart', async t => {
+  const service = chartService();
+  t.after(() => service.close());
+  const indicator = newIndicator('ema', 'ema');
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [indicator] });
+  const chart = control.chart!;
+  const label = indicatorLabel(indicator);
+  const anchor = byLabel(label, chart.el);
+  const menu = () => byLabel(label + ' settings');
+  const openMenu = () => dispatch(anchor, new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await openMenu();
+  await key(menu(), 'Escape');
+
+  const position = mock.method(anchor, 'getBoundingClientRect', () => { throw new Error('Settings positioning failed'); });
+  await openMenu();
+  const fallback = document.querySelector<HTMLElement>('[role="alert"]')!;
+  assert.match(fallback.textContent!, /Could not open indicator settings/);
+  assert.ok(chart.el.isConnected);
+  assert.equal(control.chart, chart);
+  position.mock.restore();
+  await click(fallback.querySelector('button')!);
+  assert.ok(menu().querySelector('input'));
+  await key(menu(), 'Escape');
+  assert.equal(control.chart, chart);
+});
+
 it('restores the interactive margin on screen when leaving Static at the latest bar', async () => {
   const service = chartService();
   try {
@@ -280,7 +307,14 @@ it('keeps Builder colors through chart type changes and waits for the first pain
     }
     terminate() {}
   } });
-  const { control } = await open(service, 'AAPL', '1D', { indicators: [newBuilderIndicator(script)] });
+  const indicator = newBuilderIndicator(script);
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [indicator] });
+  const label = indicatorLabel(indicator);
+  await dispatch(byLabel(label, control.chart!.el), new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  await act(async () => { await import('./BuilderInputs.tsx'); });
+  const settings = byLabel(label + ' settings');
+  assert.match(settings.textContent!, /This indicator uses the current chart interval/);
+  await key(settings, 'Escape');
   const price = () => control.chart!.panes[0].series.find(series => series.isOhlc)!;
   const colors = price().data.map(bar => bar.color);
   assert.ok(colors.length > 0 && colors.every(Boolean));
@@ -485,6 +519,34 @@ it('keeps candle colors during wheel zoom and previews the original color again 
   assert.equal(engine.hoveredPriceBar(), undefined);
   await move();
   assert.equal(engine.hoveredPriceBar(), last);
+});
+
+it('keeps thin histogram tips on the line and small values visible at zero across zoom levels', () => {
+  const values = [0.2, -0.2, 0, NaN, 30, -30];
+  const series = new Series({ invalidate() {}, invalidateFrom() {} }, 'columns', { maxColumnWidth: 1 });
+  series.setData(values.map(value => ({ value, color: value > 0 ? '#43a047' : '#c62828' })));
+  for (const spacing of [1.3, 5, 23]) {
+    const rects: Array<[number, number, number, number, string]> = [];
+    const ctx = {
+      save() {}, restore() {}, fillStyle: '',
+      fillRect(x: number, y: number, width: number, height: number) {
+        rects.push([x, y, width, height, this.fillStyle]);
+      },
+    } as unknown as CanvasRenderingContext2D;
+    const time = { width: 240, right: 3, last: 5, spacing };
+    const x = (i: number) => time.width - (time.right + time.last - i + 0.5) * spacing;
+    const y = (value: number) => 50 - value;
+    const frame = { ctx, dpr: 1, from: 0, to: 5, spacing, x, y, time, price: null, top: 0, bottom: 100 };
+    drawSeries(frame, series);
+    const stems = rects.splice(0).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(stems.map(([left, base, width, height]) => [left + width / 2, base, base + height]),
+      [0, 1, 4, 5].map(i => [x(i), y(0), y(values[i])]));
+    drawHistogramBases(frame, series);
+    assert.deepEqual(rects, [
+      [Math.floor(x(0)), 49, 1, 1, '#43a047'],
+      [Math.floor(x(1)), 50, 1, 1, '#c62828'],
+    ]);
+  }
 });
 
 it('keeps the histogram and its line together while drawings are rebuilt for older bars', () => {
