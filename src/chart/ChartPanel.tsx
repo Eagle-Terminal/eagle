@@ -21,7 +21,7 @@ import { metricIdFromFormula } from '../metrics/formulaKey.ts';
 import type { ChartSyncGroup, ChartSyncKey, ChartSyncSettings } from './chartSync.ts';
 import { sourcePrice } from './calc/indicators.ts';
 import { ema, sma } from './calc/ma.ts';
-import { removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, moveFavoriteToGroup, saveFavoriteGroup, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
+import { removeCustomTimeframe, CHART_TYPES, INDICATORS, TIMEFRAMES, availableIndicator, favoritePositions, indicatorLabel, indicatorShowsLegendValues, indicatorVisible, moveChartFavorite, restoreChartFavorite, saveFavoriteGroup, newBuilderIndicator, newIndicator, toggleChartFavorite, toggleDrawingFavorite, toggleFavoriteSeparator } from './chartSettings.ts';
 import type { Appearance, ChartLibrary, ChartSettings, ChartTemplate, ChartTemplateOptions, IndicatorKind, TemplateSettings, Timeframe } from './chartSettings.ts';
 import { WatchArrow } from '../dashboard/WatchArrow.tsx';
 import { ChartShortcuts, useShortcutCapacity } from './ChartShortcuts.tsx';
@@ -1699,7 +1699,7 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
     {header({
       shortcuts: <ChartShortcuts toolbar={toolbar} capacity={capacity} shortcuts={shown} isActive={activeShortcut}
         groups={groups} saveGroup={(label, id) => updateLibrary(current => saveFavoriteGroup(current, label, id))}
-        moveOut={key => updateLibrary(current => moveFavoriteToGroup(current, key))}
+        moveOut={key => updateLibrary(current => restoreChartFavorite(current, key, capacity, shown.map(item => item.slot)))}
         separators={library.favoriteSeparators ?? []}
         move={(key, slot) => updateLibrary(current => moveChartFavorite(current, key, slot))}
         toggleSeparator={slot => updateLibrary(current => toggleFavoriteSeparator(current, slot))}

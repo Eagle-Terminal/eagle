@@ -2,10 +2,10 @@ import { badgeGeometry, stackBadges } from '../core/layout.ts'
 import { TICK_MIN_PX, type PriceScale, type PriceTick } from '../core/priceScale.ts'
 import type { TimeTick } from '../core/timeTicks.ts'
 import type { Pane } from '../model.ts'
-import { THEME, darken, textOn, type ChartColors, LIGHT_COLORS } from '../theme.ts'
+import { THEME, type ChartColors, LIGHT_COLORS } from '../theme.ts'
 import type { Badge, LineStyle, PriceLine } from '../types.ts'
 import { dash } from './seriesRender.ts'
-import { font, roundRect, textWidth } from './layer.ts'
+import { axisBox, font, textWidth } from './layer.ts'
 
 /** Eixos, grade, separadores, badges e crosshair (cores e medidas em theme.ts). */
 
@@ -145,7 +145,6 @@ export function drawPriceLines(ctx: CanvasRenderingContext2D, dpr: number, pane:
   ctx.setLineDash([])
 }
 
-/** Badges do painel empilhados sem sobrepor (21 px, cantos arredondados), na coluna da escala; o segmento "Pre"/"Post" sai à esquerda, sobre o gráfico. */
 /**
  * Centros dos badges: os presos (`attachBelow`) andam com o anterior. Cada grupo é empilhado como um
  * item mais alto, com o primeiro badge centrado no seu preço.
@@ -189,7 +188,7 @@ export function visibleBadges(badges: Badge[], yOf: (b: Badge) => number, height
 }
 
 /** `scale`: a da coluna (padrão: a do painel, à direita). */
-export function drawBadges(ctx: CanvasRenderingContext2D, pane: Pane, badges: Badge[], axisX: number, axisWidth: number, family: string, fontSize: number = THEME.fontSize, allowOverlap = false, scale: PriceScale = pane.scale): void {
+export function drawBadges(ctx: CanvasRenderingContext2D, pane: Pane, badges: Badge[], axisX: number, axisWidth: number, family: string, fontSize: number = THEME.fontSize, allowOverlap = false, scale: PriceScale = pane.scale, background: string = THEME.background): void {
   const items = visibleBadges(badges, (b) => scale.priceToY(b.price), pane.height)
   if (!items.length) return
   const h = THEME.badgeHeight
@@ -207,22 +206,14 @@ export function drawBadges(ctx: CanvasRenderingContext2D, pane: Pane, badges: Ba
       g.x = axisX + axisWidth - 3 - g.w
       g.textX = g.x + 4
     }
-    if (!b.prefixOnly) {
-      roundRect(ctx, g.x, top, g.w, h, THEME.badgeRadius)
-      ctx.fillStyle = b.color
-      ctx.fill()
-    }
+    const color = b.textColor ?? b.color
+    if (!b.prefixOnly) axisBox(ctx, g.x, top, g.w, h, color, background)
     if (b.prefix && g.prefix) {
       // segmento "Pre"/"Post" à esquerda do valor, por cima do gráfico (capturas m8m-00 e m8-depois)
-      const bg = b.name ? b.color : darken(b.color, 0.25)
-      roundRect(ctx, g.prefix.x, top, g.prefix.w, h, THEME.badgeRadius)
-      ctx.fillStyle = bg
-      ctx.fill()
-      ctx.fillStyle = textOn(bg)
+      axisBox(ctx, g.prefix.x, top, g.prefix.w, h, color, background)
       ctx.fillText(b.prefix, g.prefix.x + g.prefix.w / 2 - textWidth(ctx, f, b.prefix) / 2, y + 0.5)
     }
     if (!b.prefixOnly) {
-      ctx.fillStyle = b.textColor ?? textOn(b.color)
       ctx.fillText(b.text ?? scale.formatPrice(b.price), g.textX, y + 0.5)
     }
   })
@@ -272,35 +263,30 @@ export function drawCrosshair(
   }
   // rótulos em pixels CSS
   ctx.setTransform(dpr, 0, 0, dpr, originX, 0)
+  const color = paint?.color ?? colors.crosshairTimeText
   ctx.textBaseline = 'middle'
   if (c.x >= 0 && c.x <= plotWidth && c.timeLabel) {
     const f = font(500, THEME.crosshairTimeFontSize, family)
     const w = textWidth(ctx, f, c.timeLabel) + 2 * THEME.crosshairTimePadding
     const left = Math.max(0, Math.min(plotWidth + axisWidth - w, c.x - w / 2))
     const top = plotHeight + (THEME.timeAxisHeight - THEME.crosshairTimeHeight) / 2
-    roundRect(ctx, left, top, w, THEME.crosshairTimeHeight, THEME.labelRadius)
-    ctx.fillStyle = colors.crosshairLabelBackground
-    ctx.fill()
+    axisBox(ctx, left, top, w, THEME.crosshairTimeHeight, color, colors.timeAxisBackground)
     ctx.font = f
-    ctx.fillStyle = colors.crosshairTimeText
     ctx.textAlign = 'center'
     ctx.fillText(c.timeLabel, left + w / 2, top + THEME.crosshairTimeHeight / 2 + 0.5)
   }
   if (c.y !== null && c.pane && c.priceLabel) {
     if (c.echo) ctx.globalAlpha = 0.5
     const columns = [{ x: plotWidth, width: axisWidth, label: c.priceLabel }, ...(c.echo ? [] : c.leftLabels ?? [])]
-    for (const col of columns) priceLabel(ctx, col.x, col.width, c.y, col.label, family, colors)
+    for (const col of columns) priceLabel(ctx, col.x, col.width, c.y, col.label, family, color, colors.background)
     if (c.echo) ctx.globalAlpha = 1
   }
 }
 
-function priceLabel(ctx: CanvasRenderingContext2D, x: number, width: number, y: number, label: string, family: string, colors: ChartColors): void {
+function priceLabel(ctx: CanvasRenderingContext2D, x: number, width: number, y: number, label: string, family: string, color: string, background: string): void {
   const h = THEME.crosshairPriceHeight
-  roundRect(ctx, x + 1, y - h / 2, width - 3, h, THEME.labelRadius)
-  ctx.fillStyle = colors.crosshairLabelBackground
-  ctx.fill()
+  axisBox(ctx, x + 1, y - h / 2, width - 3, h, color, background)
   ctx.font = font(500, THEME.fontSize, family)
-  ctx.fillStyle = THEME.crosshairPriceText
   ctx.textAlign = 'left'
   ctx.fillText(label, x + 5, y + 0.5)
 }

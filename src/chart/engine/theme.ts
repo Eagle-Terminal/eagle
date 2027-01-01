@@ -26,7 +26,7 @@ export const THEME = {
   crosshairPriceText: '#ffffff',
   crosshairTimeFontSize: 12,
   crosshairTimeHeight: 20,
-  crosshairTimePadding: 26,
+  crosshairTimePadding: 8,
   crosshairPriceHeight: 20,
   badgeHeight: 21,
   badgeRadius: 3,
@@ -77,7 +77,7 @@ export const LIGHT_THEME_COLORS: ChartColors = {
   timeAxisBorder: '#d5dde7',
   timeAxisText: '#64748b',
   crosshairLabelBackground: '#334155',
-  crosshairTimeText: '#ffffff',
+  crosshairTimeText: '#334155',
 }
 
 /**

@@ -107,6 +107,17 @@ export function clearTextCache(): void {
 
 export const font = (weight: number, size: number, family: string) => `${weight} ${size}px ${family}`
 
+/** Mask the underlying axis ticks with the chart surface, then outline the label. */
+export function axisBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string, background: string): void {
+  roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 1)
+  ctx.fillStyle = background
+  ctx.fill()
+  ctx.lineWidth = 1
+  ctx.strokeStyle = color
+  ctx.stroke()
+  ctx.fillStyle = color
+}
+
 export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2))
   ctx.beginPath()

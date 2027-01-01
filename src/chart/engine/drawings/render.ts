@@ -1,5 +1,5 @@
-import { font, textWidth } from '../render/layer.ts'
-import { THEME, textOn } from '../theme.ts'
+import { axisBox, font, textWidth } from '../render/layer.ts'
+import { THEME } from '../theme.ts'
 import type { LineStyle } from '../types.ts'
 import type { Drawing, Shape, ShapeLabel } from './drawing.ts'
 import { arrowHead, type Rect } from './geometry.ts'
@@ -123,19 +123,15 @@ export function renderDrawing(ctx: CanvasRenderingContext2D, d: Drawing, sh: Sha
 }
 
 /** Badge de data no eixo do tempo ("Jun 22, 2026"), na cor do desenho. */
-export function drawTimeBadge(ctx: CanvasRenderingContext2D, x: number, top: number, text: string, color: string, family: string): void {
+export function drawTimeBadge(ctx: CanvasRenderingContext2D, x: number, top: number, text: string, color: string, family: string, background: string = THEME.timeAxisBackground): void {
   const face = font(500, 12, family)
   const w = textWidth(ctx, face, text) + 2 * 10
   ctx.font = face
   const badgeTop = top + (THEME.timeAxisHeight - THEME.crosshairTimeHeight) / 2
-  const r: Rect = { left: x - w / 2, right: x + w / 2, top: badgeTop, bottom: badgeTop + THEME.crosshairTimeHeight }
-  ctx.fillStyle = color
-  roundRect(ctx, r, THEME.labelRadius)
-  ctx.fill()
-  ctx.fillStyle = textOn(color)
+  axisBox(ctx, x - w / 2, badgeTop, w, THEME.crosshairTimeHeight, color, background)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(text, x, (r.top + r.bottom) / 2)
+  ctx.fillText(text, x, badgeTop + THEME.crosshairTimeHeight / 2)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
