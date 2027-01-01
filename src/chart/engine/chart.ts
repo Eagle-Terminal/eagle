@@ -124,6 +124,7 @@ export class Chart implements Host {
   /** linha com hoverHighlight sob o cursor no último quadro (desenhada 1 px mais grossa) */
   private highlighted: Series | null = null
   private hoveredBar?: number
+  private previewBar = true
   private fontsReady = false
   private intraday = false
   private timeLanguage: { displayTime?: (time: number) => number; clock24?: boolean } = {}
@@ -923,7 +924,7 @@ export class Chart implements Host {
   private hoveredPriceBar(): number | undefined {
     const c = this.cross
     const ts = this.timeScale
-    if (!c || this.crossEcho || c.x < 0 || c.x > this.plotWidth || ts.spacing * this.dpr < 1) return
+    if (!this.previewBar || !c || this.crossEcho || c.x < 0 || c.x > this.plotWidth || ts.spacing * this.dpr < 1) return
     const pane = this.panes.find(p => c.y >= p.top && c.y < p.top + p.height)
     if (!pane) return
     const index = ts.nearestIndex(c.x)
@@ -1316,7 +1317,8 @@ export class Chart implements Host {
   }
 
   /** Posição do crosshair em pixels CSS do contêiner (`null` esconde). */
-  setCrosshair(pos: { x: number; y: number } | null): void {
+  setCrosshair(pos: { x: number; y: number } | null, previewBar = true): void {
+    this.previewBar = previewBar
     this.cross = pos
     this.crossEcho = null
     this.invalidate('cursor')

@@ -106,13 +106,13 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
   }
   const redraw = () => chart.invalidate('all')
   const mods = (e: MouseEvent | KeyboardEvent) => ({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
-  const hover = (x: number, y: number) => {
+  const hover = (x: number, y: number, previewBar = true) => {
     const region = chart.region(x, y)
     const px = x - chart.plotLeft
     const own = region.kind === 'plot' || drag?.kind === 'drawing' ? chart.drawings.hover(px, y) : null
     const line = !drag && !own && region.kind === 'plot' && chart.hitPriceLine(region.pane, y)
     el.style.cursor = drag?.kind === 'pan' ? 'grabbing' : drag?.kind === 'line' || line ? 'ns-resize' : own ?? (chart.viewportLocked && region.kind !== 'plot' && region.kind !== 'separator' ? 'default' : CURSORS[region.kind])
-    chart.setCrosshair(region.kind === 'plot' || drag?.kind === 'pan' || drag?.kind === 'drawing' || drag?.kind === 'line' ? { x: px, y } : null)
+    chart.setCrosshair(region.kind === 'plot' || drag?.kind === 'pan' || drag?.kind === 'drawing' || drag?.kind === 'line' ? { x: px, y } : null, previewBar)
   }
 
   const onDown = (e: PointerEvent) => {
@@ -232,7 +232,8 @@ export function attachInteraction(chart: Chart, el: HTMLElement): () => void {
     }
     if (horizontal && !e.ctrlKey || region.kind !== 'priceAxis' || e.ctrlKey) chart.emitView()
     redraw()
-    hover(x, y)
+    // Scrolling moves the candles under a stationary cursor. Only pointer movement previews the original color.
+    hover(x, y, false)
   }
 
   const onDblClick = (e: MouseEvent) => {
