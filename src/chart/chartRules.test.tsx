@@ -1,6 +1,6 @@
 // The chart rules of docs/requirements.md ("Gráfico — regras comuns aos 20 timeframes") through the real flow:
 // ChartPanel, the browser cache, the route, the pilot and SQLite, over an Alpaca stand-in.
-import { byLabel, cleanup, click, dispatch, render } from '../../test/render.mjs';
+import { byLabel, cleanup, click, dispatch, key, render, setBox } from '../../test/render.mjs';
 import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { act, useState } from 'react';
@@ -296,6 +296,45 @@ it('keeps Builder colors through chart type changes and waits for the first pain
   await act(async () => control.setTimeframe('1D'));
   await settle(service);
   assert.ok(price().data.length > 0 && price().data.every(bar => bar.color));
+});
+
+it('opens each Add section and the full settings dialog from a viewport-sized chart', async t => {
+  const service = chartService();
+  t.after(() => service.close());
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [] });
+  const chart = control.chart!;
+  setBox(chart.el, window.innerWidth, window.innerHeight);
+  const sections = ['Indicators', 'Templates', 'Drawings', 'Chart Types', 'Timeframes', 'Drawings tree'];
+  const rightClick = async (x: number, y: number) => dispatch(chart.el, new window.MouseEvent('contextmenu', {
+    button: 2, bubbles: true, cancelable: true, clientX: x, clientY: y,
+  }));
+  async function choose(label: string) {
+    await rightClick(window.innerWidth / 2, window.innerHeight / 2);
+    const menu = byLabel('Chart actions');
+    const buttons = [...menu.querySelectorAll('button')];
+    assert.deepEqual(buttons.map(button => button.textContent?.trim().slice(1)), [...sections, 'Settings']);
+    assert.ok(buttons.at(-1)?.previousElementSibling?.matches('hr'));
+    await click(buttons.find(button => button.textContent?.endsWith(label))!);
+  }
+  for (const section of sections) {
+    await choose(section);
+    const tools = byLabel('Chart tools');
+    assert.equal(byLabel('Chart tool categories', tools).querySelector('button[aria-pressed="true"]')?.textContent, section);
+    assert.ok(parseFloat(tools.style.maxHeight) > 200);
+    await key(tools, 'Escape');
+  }
+  await choose('Settings');
+  const settings = byLabel('Chart settings');
+  assert.equal(settings.style.maxHeight, '460px');
+  assert.ok(settings.querySelector('.action-menu-scroll select'));
+  assert.match(settings.textContent!, /Chart mode/);
+  assert.match(settings.textContent!, /Reset Chart to Defaults/);
+  await key(settings, 'Escape');
+  await rightClick(window.innerWidth - 1, window.innerHeight / 2);
+  assert.ok(byLabel('Price scale menu'));
+  await key(byLabel('Price scale menu'), 'Escape');
+  await rightClick(window.innerWidth / 2, window.innerHeight - 1);
+  assert.ok(byLabel('Time scale menu'));
 });
 
 it('keeps the chart menu and the focus until a choice is saved', async () => {

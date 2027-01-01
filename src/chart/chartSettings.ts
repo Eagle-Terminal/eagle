@@ -275,6 +275,26 @@ export function moveFavoriteToGroup(library: ChartLibrary, key: string, id?: str
   }) };
 }
 
+export function restoreChartFavorite(library: ChartLibrary, key: string, capacity: number, visible: readonly number[]): ChartLibrary {
+  const group = library.favoriteGroups?.find(item => item.members.includes(key));
+  if (!group) return library;
+  const restored = moveFavoriteToGroup(library, key);
+  const slots = favoritePositions(library);
+  const original = slots.get(key);
+  if (original === undefined || original < capacity || !capacity) return restored;
+
+  // A grouped favorite keeps its old slot, which can be outside the current
+  // chart width. A hidden member can trade places with it without losing a pin.
+  const occupied = new Set(visible);
+  let destination = 0;
+  while (destination < capacity && occupied.has(destination)) destination++;
+  if (destination === capacity) {
+    const groupSlot = slots.get(group.id)!;
+    destination = groupSlot + 1 < capacity ? groupSlot + 1 : Math.max(0, groupSlot - 1);
+  }
+  return swapFavoriteSlots(restored, slots, key, original, destination);
+}
+
 export function moveChartFavorite(library: ChartLibrary, key: string, destination: number): ChartLibrary {
   const slots = favoritePositions(library);
   const original = slots.get(key);
@@ -283,6 +303,12 @@ export function moveChartFavorite(library: ChartLibrary, key: string, destinatio
     return moveFavoriteToGroup(library, key, group.id);
   if (original === undefined || original === destination || !Number.isSafeInteger(destination) || destination < 0) return library;
 
+  return swapFavoriteSlots(library, slots, key, original, destination);
+}
+
+// Returning a member always swaps positions. Dropping on a group is the
+// separate operation handled above, even if the group is the only visible slot.
+function swapFavoriteSlots(library: ChartLibrary, slots: Map<string, number>, key: string, original: number, destination: number) {
   for (const [other, position] of slots) {
     if (position === destination) slots.set(other, original);
   }

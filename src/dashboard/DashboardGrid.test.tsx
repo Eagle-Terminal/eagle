@@ -1344,6 +1344,32 @@ describe('grade do dashboard no Eagle', () => {
     assert.ok(byLabel('Weekly', toolbar));
   });
 
+  it('devolve o período à parte visível da barra mesmo que a posição antiga esteja fora dela', async () => {
+    seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
+    seedSymbol('AAPL');
+    const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    state.chartLibrary = {
+      actionsMigrated: true, templates: [], favorites: ['group:tf', 'timeframe:1W', 'timeframe:4h'],
+      favoriteSlots: { 'group:tf': 0, 'timeframe:1W': 18, 'timeframe:4h': 1 },
+      favoriteGroups: [{ id: 'group:tf', label: 'TF', members: ['timeframe:1W', 'timeframe:4h'] }],
+    };
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    const grid = await open();
+    const toolbar = grid.querySelector<HTMLElement>('.chart-shortcuts')!;
+    await click(byLabel('TF', toolbar));
+    const menu = grid.querySelector('[role="menu"][aria-label="TF"]')!;
+    await pointer(byLabel('Move Weekly out of group', menu), 'pointerdown', 85, 24);
+    assert.ok(byLabel('Weekly', toolbar));
+    assert.equal(menu.querySelector('[aria-label="Move Weekly out of group"]'), null);
+    const saved: Workspace = JSON.parse(localStorage.getItem(storageKey)!);
+    assert.deepEqual(saved.chartLibrary?.favoriteGroups?.[0].members, ['timeframe:4h']);
+    assert.equal(saved.chartLibrary?.favoriteSlots?.['timeframe:1W'], 1);
+    assert.equal(saved.chartLibrary?.favoriteSlots?.['timeframe:4h'], 18);
+    await cleanup();
+    const reopened = await open();
+    assert.ok(byLabel('Weekly', reopened.querySelector('.chart-shortcuts')!));
+  });
+
   it('salva as posições dos atalhos do Chart e mantém as vagas entre eles', async t => {
     seed([{ id: 'chart', kind: 'chart', x: 0, y: 0, w: 8, h: 8 }]);
     const state: Workspace = JSON.parse(localStorage.getItem(storageKey)!);

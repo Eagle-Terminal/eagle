@@ -30,7 +30,7 @@ import { DRAWING_ICONS } from './chartIcons.tsx';
 export type Shortcut = { key: string; label: string; short: string; barShort?: string; icon?: ReactNode; activate: (anchor?: HTMLButtonElement) => void;
   /** The pointer rests on it: what `activate` will need may load now. */
   prepare?: () => void };
-type MenuAnchor = { anchor: HTMLElement; onClose: () => void };
+type MenuAnchor = { anchor: HTMLElement; point?: { x: number; y: number }; onClose: () => void };
 
 function Favorite({ label, checked, onClick }: { label: string; checked: boolean; onClick: () => void }) {
   return <button type="button" className="pin-button chart-menu-pin" aria-label={`${checked ? 'Unpin' : 'Pin'} ${label}`}
@@ -68,8 +68,8 @@ function ShortcutRow({ item, favorite, active, toggle }: { item: Shortcut; favor
   </div>;
 }
 
-export type PickerSection = 'Templates' | 'Indicators' | 'Chart Types' | 'Timeframes' | 'Drawings' | 'Drawings tree';
-const SECTIONS: PickerSection[] = ['Indicators', 'Templates', 'Drawings', 'Chart Types', 'Timeframes', 'Drawings tree'];
+export const CHART_TOOL_SECTIONS = ['Indicators', 'Templates', 'Drawings', 'Chart Types', 'Timeframes', 'Drawings tree'] as const;
+export type PickerSection = typeof CHART_TOOL_SECTIONS[number];
 const groups: Record<PickerSection, string> = {
   Templates: 'template:', Indicators: 'indicator:', 'Chart Types': 'type:', Timeframes: 'timeframe:', Drawings: 'drawing:',
   'Drawings tree': 'drawingTemplate:',
@@ -92,7 +92,7 @@ const indicatorGroups = {
   Reference: ['levels', 'baseCount'],
 } as const;
 
-export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
+export function ChartPicker({ anchor, point, onClose, shortcuts, library, toggleFavorite, favorited, active, templates, settings,
   symbol, deleteTimeframe, openIndicator, openPublicLibrary, changeDrawings, cursor, tree, initialSection = 'Indicators', builderResults }: MenuAnchor & {
   builderResults?: ReadonlyMap<string, { overlay?: boolean }>;
   shortcuts: Shortcut[]; library: ChartLibrary; toggleFavorite: (key: string) => void; favorited: (key: string) => boolean;
@@ -146,7 +146,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
     setHighlighted(next);
   };
 
-  return <ActionMenu anchor={anchor} label="Chart tools" dialog alignEnd onClose={onClose} maxHeight={460}
+  return <ActionMenu anchor={anchor} point={point} dismissOnAnchor={!!point} label="Chart tools" dialog alignEnd onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head">
       <div className="chart-settings-search">
         <input type="search" aria-label="Search chart tools" placeholder="Search" value={query} onChange={event => {
@@ -158,7 +158,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
         }} />
       </div>
       <nav className="chart-menu-tabs" aria-label="Chart tool categories">
-        {SECTIONS.map((tab, index) => <Fragment key={tab}>
+        {CHART_TOOL_SECTIONS.map((tab, index) => <Fragment key={tab}>
           {index === 1 && <span className="chart-menu-tab-divider" aria-hidden="true" />}
           <button type="button" aria-pressed={section === tab} onClick={() => {
             setHighlighted(-1); list.current?.querySelector('[data-highlighted]')?.removeAttribute('data-highlighted'); setSection(tab);
@@ -260,7 +260,7 @@ export function ChartPicker({ anchor, onClose, shortcuts, library, toggleFavorit
 
 const SETTINGS_TABS = ['Chart', 'Display', 'Data Bar', 'Wings'] as const;
 
-export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDashboard, syncSettings, setSync, continuous = false,
+export function ChartSettingsMenu({ anchor, point, onClose, settings, change, applyToDashboard, syncSettings, setSync, continuous = false,
   symbol = null, fundamentals, localValues, wingSettings }: MenuAnchor & {
   symbol?: string | null; fundamentals?: Fundamentals; localValues?: ReadonlySet<string>;
   settings: ChartSettings; change: (update: (settings: ChartSettings) => ChartSettings) => void;
@@ -496,7 +496,8 @@ export function ChartSettingsMenu({ anchor, onClose, settings, change, applyToDa
       <label className="chart-field" key={key}>{label}<Switch label={label} on={syncSettings?.[key] === true}
         change={on => setSync(key, on)} /></label>)}
   </section>;
-  return <ActionMenu anchor={anchor} label="Chart settings" dialog alignEnd onClose={onClose} maxHeight={460}
+  return <ActionMenu anchor={anchor} centerIn={point ? anchor : undefined} dismissOnAnchor={!!point}
+    label="Chart settings" dialog alignEnd onClose={onClose} maxHeight={460}
     pinnedHeader={<div className="chart-menu-head">
       <div className="chart-settings-search">
         <input type="search" aria-label={tab === 'Data Bar' ? 'Search data points' : 'Search chart settings'}

@@ -197,7 +197,13 @@ export function ChartShortcuts({ toolbar, capacity, shortcuts, groups, saveGroup
         <ToolbarMenuItem icon={item.icon} label={item.label} active={isActive(item)}
           run={() => item.activate(opened.anchor)} close={() => setOpened(null)} />
         <button type="button" role="menuitem" tabIndex={-1} className="chart-group-return" title="Move back to toolbar"
-          aria-label={`Move ${item.label} out of group`} onClick={() => moveOut(item.key)}>
+          aria-label={`Move ${item.label} out of group`}
+          onPointerDown={event => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            moveOut(item.key);
+          }}
+          onClick={event => { if (event.detail === 0) moveOut(item.key); }}>
           <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M5 4h7v7" /></svg>
         </button>
       </div>)}

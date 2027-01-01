@@ -1113,8 +1113,8 @@ export class Chart implements Host {
     }
     const css = layer.css()!
     for (const p of this.panes) {
-      drawBadges(css, p, this.badgesOf(p), this.plotWidth, this.axisWidth, this.options.fontFamily, this.scaleStyle.fontSize, this.scaleStyle.allowOverlap)
-      for (const a of p.leftAxes) drawBadges(css, p, this.leftBadgesOf(p, a), a.x, a.width, this.options.fontFamily, this.scaleStyle.fontSize, this.scaleStyle.allowOverlap, a.scale)
+      drawBadges(css, p, this.badgesOf(p), this.plotWidth, this.axisWidth, this.options.fontFamily, this.scaleStyle.fontSize, this.scaleStyle.allowOverlap, p.scale, this.colors.background)
+      for (const a of p.leftAxes) drawBadges(css, p, this.leftBadgesOf(p, a), a.x, a.width, this.options.fontFamily, this.scaleStyle.fontSize, this.scaleStyle.allowOverlap, a.scale, this.colors.background)
     }
     layer.device()!.restore()
   }
@@ -1296,10 +1296,10 @@ export class Chart implements Host {
         for (const price of marks.prices) prices.push({ price, color: prim.handleColor })
         for (const t of marks.times) {
           const x = view.timeToX(t)
-          if (x >= 0 && x <= this.plotWidth) drawTimeBadge(ctx, x, this.plotHeight, badgeDate(t, this.intraday), prim.handleColor, family)
+          if (x >= 0 && x <= this.plotWidth) drawTimeBadge(ctx, x, this.plotHeight, badgeDate(t, this.intraday), prim.handleColor, family, this.colors.timeAxisBackground)
         }
       }
-      if (prices.length) drawBadges(ctx, pane, prices, this.plotWidth, this.axisWidth, family)
+      if (prices.length) drawBadges(ctx, pane, prices, this.plotWidth, this.axisWidth, family, undefined, false, pane.scale, this.colors.background)
       ctx.lineWidth = 1.5
       for (const prim of pane.primitives) {
         if (!prim.selected || (prim as Primitive & { invisible?: boolean }).invisible) continue
