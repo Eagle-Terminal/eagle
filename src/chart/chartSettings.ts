@@ -292,7 +292,7 @@ export function restoreChartFavorite(library: ChartLibrary, key: string, capacit
     const groupSlot = slots.get(group.id)!;
     destination = groupSlot + 1 < capacity ? groupSlot + 1 : Math.max(0, groupSlot - 1);
   }
-  return moveChartFavorite(restored, key, destination);
+  return swapFavoriteSlots(restored, slots, key, original, destination);
 }
 
 export function moveChartFavorite(library: ChartLibrary, key: string, destination: number): ChartLibrary {
@@ -303,6 +303,12 @@ export function moveChartFavorite(library: ChartLibrary, key: string, destinatio
     return moveFavoriteToGroup(library, key, group.id);
   if (original === undefined || original === destination || !Number.isSafeInteger(destination) || destination < 0) return library;
 
+  return swapFavoriteSlots(library, slots, key, original, destination);
+}
+
+// Returning a member always swaps positions. Dropping on a group is the
+// separate operation handled above, even if the group is the only visible slot.
+function swapFavoriteSlots(library: ChartLibrary, slots: Map<string, number>, key: string, original: number, destination: number) {
   for (const [other, position] of slots) {
     if (position === destination) slots.set(other, original);
   }
