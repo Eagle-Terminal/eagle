@@ -35,8 +35,8 @@ function aligned(a: Batch, b: Batch) {
 }
 
 // A history refresh can prepend or trim bars. Until the worker replies, only
-// carry over simple plots and painted candles at matching timestamps. Drawings
-// use bar indices and must wait for the worker to rebuild their geometry.
+// carry over plots and painted candles at matching timestamps. Drawings use
+// bar indices and must wait for the worker to rebuild their geometry.
 export function visibleBuilderResults(snapshot: Snapshot | undefined, batch: Batch | undefined): ReadonlyMap<string, Entry> {
   if (!snapshot || !batch || !sameMarket(snapshot.batch, batch)) return empty;
   if (snapshot.batch === batch) return snapshot.results;
@@ -52,7 +52,7 @@ export function visibleBuilderResults(snapshot: Snapshot | undefined, batch: Bat
       visible.set(study.id, result);
       continue;
     }
-    if (!result.output || (!colors && (!sameScript(study, previous) || result.graphics || !result.output.lines.length))) continue;
+    if (!result.output || (!colors && (!sameScript(study, previous) || !result.output.lines.length))) continue;
     if (!indices) {
       const byTime = new Map(snapshot.batch.bars.map((bar, index) => [bar.time, index]));
       indices = batch.bars.map(bar => byTime.get(bar.time));

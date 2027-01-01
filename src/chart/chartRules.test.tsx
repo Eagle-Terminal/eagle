@@ -8,6 +8,8 @@ import ChartPanel from './ChartPanel.tsx';
 import { Chart } from './engine/chart.ts';
 import { newScript, projectKey } from '../builder/scripts.ts';
 import { builderPineSession, type BuilderPineRequest } from './builderPineRuntime.ts';
+import { visibleBuilderResults } from './builderPine.ts';
+import { PineDraw } from '../builder/pineDraw.ts';
 import { DEFAULT_CHART, DEFAULT_CHART_LIBRARY, TIMEFRAMES, availableIndicator, indicatorLabel, indicatorVisible, newBuilderIndicator, newIndicator } from './chartSettings.ts';
 import type { ChartSettings, Timeframe } from './chartSettings.ts';
 import { ChartSyncGroup } from './chartSync.ts';
@@ -460,6 +462,48 @@ it('draws different OHLC stroke widths for the three thickness settings', async 
     assert.deepEqual(widths, [6, 3, 2]);
     pane.removeSeries(series);
   } finally { service.close(); }
+});
+
+it('keeps candle colors during wheel zoom and previews the original color again on pointer movement', async t => {
+  const service = chartService();
+  t.after(() => service.close());
+  const { control } = await open(service, 'AAPL', '1D', { indicators: [] });
+  const chart = control.chart!;
+  const pane = chart.drawings.pane!;
+  const price = pane.series[0];
+  price.setData(price.data.map(bar => ({ ...bar, color: '#ffb000', hoverColor: null })));
+  const engine = chart as unknown as { hoveredPriceBar(): number | undefined };
+  const last = chart.times.length - 1;
+  const point = () => ({
+    clientX: chart.plotLeft + chart.timeScale.indexToX(last),
+    clientY: pane.priceToY((price.data[last] as { close: number }).close),
+  });
+  const move = () => dispatch(chart.el, new MouseEvent('pointermove', { bubbles: true, ...point() }));
+  await move();
+  assert.equal(engine.hoveredPriceBar(), last);
+  await wheel(chart, { deltaY: 100, ctrlKey: true, ...point() });
+  assert.equal(engine.hoveredPriceBar(), undefined);
+  await move();
+  assert.equal(engine.hoveredPriceBar(), last);
+});
+
+it('keeps the histogram and its line together while drawings are rebuilt for older bars', () => {
+  const study = { id: 'oscillator', source: 'oscillator' };
+  const bars = [1, 2, 3].map(time => ({ time, open: 1, high: 2, low: 0, close: 1, volume: 1 }));
+  const batch = { symbol: 'AAPL', timeframe: '1D' as const, bars, daily: bars, utc: false, extended: false, studies: [study] };
+  const values = [1, -2, 3];
+  const lines = (['columns', 'line'] as const).map(type => ({
+    type, key: type, data: values.map(value => ({ value })), options: { color: '#ffb000', maxColumnWidth: 1 },
+  }));
+  const output = { lines, references: [], fills: [], tables: [], markers: [], texts: [], segments: [], boxes: [], bands: [] };
+  const graphics = { draw: new PineDraw(), series: [], colors: [], plotColors: [], fills: [] };
+  graphics.draw.lines.set(1, {});
+  const results = new Map([[study.id, { output, graphics }]]);
+  const next = { ...batch, bars: [{ ...bars[0], time: 0 }, ...bars] };
+  const visible = visibleBuilderResults({ batch, results }, next).get(study.id)!;
+  assert.equal(visible.graphics, undefined);
+  for (const line of visible.output!.lines) assert.deepEqual(line.data.map(point => point.value), [NaN, ...values]);
+  assert.equal(visibleBuilderResults({ batch, results }, { ...next, symbol: 'MSFT' }).size, 0);
 });
 
 it('keeps loaded studies while zooming and flushes the latest view before leaving', async () => {
@@ -1564,6 +1608,32 @@ describe('representative histories', () => {
 });
 
 describe('relative strength through the flow', () => {
+  it('keeps RS visible when a wheel zoom needs more history than the cached benchmark covers', async t => {
+    const service = chartService();
+    t.after(() => service.close());
+    const rs = newIndicator('rsline', 'rs');
+    const saved: SavedChartView = { symbol: 'AAPL', interval: '1D', follow: true, bars: 460, offset: 3, from: 0, to: 0 };
+    const { control } = await open(service, 'AAPL', '1D', { indicators: [rs], views: { '1D': saved } });
+    const chart = control.chart!;
+    const line = chart.panes.find(pane => pane.series.length === 3)!.series[0];
+    const latest = () => (line.data.at(-1) as { value: number }).value;
+    const value = latest();
+    assert.ok(Number.isFinite(value));
+    let release = () => {};
+    service.state.hold = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await wheel(chart, { deltaY: 100 });
+      await gestureSaved();
+      assert.ok(service.requests.some(params => params.get('symbol') === 'SPY' && params.has('before')));
+      assert.equal(latest(), value);
+      assert.doesNotMatch(notice(), /RS Line unavailable/);
+    } finally {
+      release();
+      await settle(service);
+    }
+    assert.equal(latest(), value);
+  });
+
   it('RS line intraday: a thinly traded asset is compared with the benchmark bar of the same time', async () => {
     const service = chartService({ market: { thin: ['SAFT'] } });
     const rs = { ...DEFAULT_CHART.indicators[0], id: 'rs', kind: 'rsline' as const, rs: (await import('./studySettings.ts')).defaultRs() };

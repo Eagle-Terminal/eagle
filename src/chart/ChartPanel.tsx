@@ -1167,15 +1167,20 @@ export default function ChartPanel({ symbol, fundamentals, header, settings, lib
   const benchmarkBars = useBenchmarkRanges(benchmarkSymbols, rsSource.timeframe, rsSource.need, rsSource.mode);
   const previousCoverage = useRef<Partial<Record<HistorySymbol, Bar[]>>>({});
   const coveredBenchmarks = useMemo(() => {
-    const covered = Object.entries(benchmarkBars).filter(([, benchmark]) =>
-      utcRs ? coversUtcWindow(bars, benchmark, need, utcRs) : coversStudyWindow(bars, benchmark, need));
     const previous = previousCoverage.current;
-    // A zoom can change the requested window without changing the studies' inputs.
+    const covered = Object.entries(benchmarkBars).filter(([ticker, benchmark]) => {
+      if (utcRs) return coversUtcWindow(bars, benchmark, need, utcRs);
+      if (coversStudyWindow(bars, benchmark, need)) return true;
+      // A wider view can need more warm-up bars. Keep the existing RS line while
+      // the older page loads, but never extend a stale quote past its last date.
+      return previous[ticker] === benchmark && activeIndicators.some(item => item.rs?.benchmark === ticker) &&
+        coversStudyWindow(bars, benchmark, { end: need.end, bars: 1 });
+    });
     if (covered.length !== Object.keys(previous).length || covered.some(([ticker, series]) => previous[ticker] !== series)) {
       previousCoverage.current = Object.fromEntries(covered);
     }
     return previousCoverage.current;
-  }, [benchmarkBars, bars, need, utcRs]);
+  }, [benchmarkBars, bars, need, utcRs, activeIndicators]);
   const missingRS = activeIndicators.some(indicator => indicator.rs &&
     !Object.hasOwn(coveredBenchmarks, indicator.rs.benchmark));
   const missingDailyStudies = intradayChart && !dailyCoverage &&
